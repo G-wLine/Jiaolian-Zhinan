@@ -1,0 +1,21 @@
+<view class="page">
+    <view class="about-hero">
+        <image class="about-logo" src="/images/logo-about.png" mode="aspectFit" />
+        <text class="about-title">交联指南</text>
+        <text class="about-version">数据版本 {{stats.version}} · 小程序版本 {{stats.appVersion}}</text>
+        <text class="about-version">AOSP适用，截至2026年11月</text>
+    </view>
+
+    <view class="section-card card">
+        <view class="about-text">「交联指南」是一款交通一卡通充值渠道信息查询工具，帮助你快速找到所在城市交通卡的可用充值入口。主要功能包括：</view>
+        <view class="fold-line">1. 关键词搜索：支持按行政区划、卡名、APP名称、卡片号段（IIN）检索充值渠道；</view>
+        <view class="fold-line">2. 按行政区划查找：依据民政部现行县级以上行政区划，通过省/地市/区县三级下拉联动选择行政区划，自动匹配当地可用充值渠道；</view>
+        <view class="fold-line">3. 支付方式筛选：可按数字人民币、银联/云闪付、支付宝、微信及其他渠道筛选；</view>
+        <view class="fold-line">4. 起充金额筛选：按表格原始起充金额值多选查找，可与行政区划、支付方式等条件叠加；</view>
+        <view class="fold-line">5. 渠道分类筛选：按充值入口分为官方APP、其他APP、云闪付、云闪付小程序、支付宝、支付宝小程序、微信、微信小程序 八类，可多选；</view>
+        <view class="fold-line">6. NFC 读卡：贴卡读取交通联合卡的卡序列号、启用/有效日期、密钥版本、算法标识、卡种类型、互通卡种等信息，按 IIN 精确匹配卡名与充值渠道，并识别单双标、双应用、人社卡、银行联名卡等卡种；</view>
+        <view class="fold-line">7. 渠道详情与信息反馈：展示充值入口、支付方式、号段、续期情况及备注；发现信息有误可通过「反馈错误」提交纠错。</view>
+        <view class="about-text">本小程序为纯信息查询工具，渠道信息内置在小程序中，无需联网；不涉及在线充值、支付、交易，不收集用户个人信息，无需登录。</view>
+    </view>
+    <view class="footer-note">数据仅供参考 · 欢迎反馈错漏</view>
+</view>

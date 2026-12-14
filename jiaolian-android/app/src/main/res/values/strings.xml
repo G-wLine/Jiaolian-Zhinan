@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">交联指南</string>
+    <string name="tab_search">搜索</string>
+    <string name="tab_nfc">NFC读卡</string>
+    <string name="tab_result">结果</string>
+    <string name="tab_about">关于</string>
+</resources>

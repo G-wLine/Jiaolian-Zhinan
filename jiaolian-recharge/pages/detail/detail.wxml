@@ -1,0 +1,74 @@
+<view class="page" wx:if="{{channel}}">
+    <!-- 头部 -->
+    <view class="detail-head">
+        <view class="head-location">
+            <text class="head-province">{{channel.province}}</text>
+            <text class="head-city">{{channel.city}}</text>
+        </view>
+        <view class="head-min">
+            <text class="head-min-label">最低充值</text>
+            <text class="head-min-value">{{channel.min}}</text>
+            <text wx:if="{{isRmb}}" class="head-min-unit">元</text>
+        </view>
+    </view>
+
+    <!-- 入口名称 -->
+    <view class="section-card card">
+        <view class="field-label">充值入口 / APP</view>
+        <view class="app-name">{{channel.app}}</view>
+        <view class="field-label" wx:if="{{channel.placeholder}}">暂未收录适用渠道</view>
+        <view class="field-label" wx:elif="{{channel.closed}}">暂停服务</view>
+        <block wx:else>
+        <view class="detail-cat"><image class="detail-logo" src="{{catLogo}}" mode="aspectFit" /><text>{{channel.category}}</text></view>
+        <view class="mini-jump" wx:if="{{isWechatMini}}" bindtap="onJumpWechatMini">点击跳转微信小程序 ›</view>
+        <view class="copy-jump" wx:else bindtap="onCopyApp">{{copyText}} ›</view>
+        </block>
+    </view>
+
+    <!-- 支付方式 -->
+    <view class="section-card card">
+        <view class="field-label">支持支付方式</view>
+        <view class="pay-list">
+            <view class="pay-row" wx:for="{{channel.payTags}}" wx:key="key">
+                <view class="detail-pay-item"><image class="detail-logo" src="{{item.logo}}" mode="aspectFit" /><text>{{item.name}}</text></view>
+            </view>
+        </view>
+        <view class="no-pay" wx:if="{{channel.payTags.length === 0}}">未标注明确支付方式</view>
+    </view>
+
+    <!-- 详细信息 -->
+    <view class="section-card card">
+        <view class="field-label">IIN（号段）</view>
+        <view class="iin-box">{{channel.iinRaw || '—'}}</view>
+    </view>
+
+    <view class="info-grid">
+        <view class="info-card card">
+            <view class="field-label">续期情况</view>
+            <view class="info-value">{{renewText}}</view>
+        </view>
+    </view>
+
+    <!-- 备注 -->
+    <view class="section-card card note-card" wx:if="{{channel.note}}">
+        <view class="field-label">备注说明</view>
+        <view class="note-text">{{channel.note}}</view>
+    </view>
+
+    <view class="feedback-section">
+        <button class="feedback-btn" open-type="feedback">
+            <text class="feedback-line1">发现信息有误？</text>
+            <text class="feedback-line2">反馈错误</text>
+        </button>
+    </view>
+
+    <view class="disclaimer">信息来自《交联充值指南》（数据版本 {{version}}），AOSP适用，截至2026年11月，仅供参考，请以各官方渠道实际信息为准。</view>
+</view>
+
+<view class="page" wx:else>
+    <view class="empty-view">
+        <text class="empty-icon">!</text>
+        <text class="empty-title">未找到该渠道</text>
+        <view class="empty-btn" bindtap="goBack">返回</view>
+    </view>
+</view>

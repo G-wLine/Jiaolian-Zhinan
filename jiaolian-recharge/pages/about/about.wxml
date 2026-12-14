@@ -1,0 +1,98 @@
+<view class="page">
+    <view class="about-hero">
+        <image class="about-logo" src="/images/logo-about.png" mode="aspectFit" />
+        <text class="about-title">交联指南</text>
+        <text class="about-version">数据版本 {{stats.version}} · 小程序版本 {{stats.appVersion}}</text>
+        <text class="about-version">AOSP适用，截至2026年11月 · {{sourceLabel}}</text>
+    </view>
+
+    <!-- 关于本工具（默认折叠） -->
+    <view class="section-card card fold-card">
+        <view class="fold-head" bindtap="toggleAbout">
+            <text class="fold-title">关于本工具</text>
+            <text class="fold-arrow {{aboutOpen ? 'fold-arrow-open' : ''}}">›</text>
+        </view>
+        <view class="fold-body" wx:if="{{aboutOpen}}">
+            <view class="about-text">本小程序依据《交联充值指南》表格制作，收录全国 {{stats.channels}} 条交通一卡通充值渠道，覆盖 {{stats.provinces}} 个省级行政区划。支持按行政区划、卡名、APP、号段、支付方式及起充金额快速检索，方便查找可用的充值入口。如发现信息有误或缺少新渠道，可在查询结果页或详情页点击「反馈错误 / 反馈更新」提交。</view>
+        </view>
+    </view>
+
+    <!-- 功能介绍（默认折叠） -->
+    <view class="section-card card fold-card">
+        <view class="fold-head" bindtap="toggleFeature">
+            <text class="fold-title">功能介绍</text>
+            <text class="fold-arrow {{featureOpen ? 'fold-arrow-open' : ''}}">›</text>
+        </view>
+        <view class="fold-body" wx:if="{{featureOpen}}">
+            <view class="about-text">「交联指南」是一款交通一卡通充值渠道信息查询工具，帮助你快速找到所在城市交通卡的可用充值入口。主要功能包括：</view>
+            <view class="fold-line">1. 关键词搜索：支持按行政区划、卡名、APP名称、卡片号段（IIN）检索充值渠道；</view>
+            <view class="fold-line">2. 按行政区划查找：依据民政部现行县级以上行政区划，通过省/地市/区县三级下拉联动选择行政区划，自动匹配当地可用充值渠道；</view>
+            <view class="fold-line">3. 支付方式筛选：可按数字人民币、银联/云闪付、支付宝、微信及其他渠道筛选；</view>
+            <view class="fold-line">4. 起充金额筛选：按表格原始起充金额值多选查找，可与行政区划、支付方式等条件叠加；</view>
+            <view class="fold-line">5. 渠道分类筛选：按充值入口分为官方APP、其他APP、云闪付、云闪付小程序、支付宝、支付宝小程序、微信、微信小程序 八类，可多选；</view>
+            <view class="fold-line">6. NFC 读卡：点击首页 NFC 按钮贴卡读取交通联合卡卡号与有效期，按 IIN 精确匹配卡名与渠道，并识别国际/双算法、单双标、双应用/电子钱包、人社卡、银行联名卡及八达通等卡种；</view>
+            <view class="fold-line">7. 渠道详情与信息反馈：展示充值入口、支付方式、号段、续期情况及备注；发现信息有误可通过「反馈错误」提交纠错。</view>
+            <view class="about-text">本小程序为纯信息查询工具，渠道信息内置在小程序中，无需联网；不涉及在线充值、支付、交易，不收集用户个人信息，无需登录。</view>
+        </view>
+    </view>
+
+    <!-- 使用须知（默认折叠，含续期标记说明） -->
+    <view class="section-card card fold-card">
+        <view class="fold-head" bindtap="toggleNotice">
+            <text class="fold-title">使用须知</text>
+            <text class="fold-arrow {{noticeOpen ? 'fold-arrow-open' : ''}}">›</text>
+        </view>
+        <view class="fold-body" wx:if="{{noticeOpen}}">
+            <view class="about-text">· 未标明入口的渠道可直接贴卡唤起\n· 部分渠道可能存在无法充值或仅限部分卡片的情况\n· 表内信息仅供参考，请以各官方渠道实际信息为准\n· 数据来源：交联充值指南（数据版本 {{stats.version}}）by 广野专线\n· 行政区划：民政部国家地名信息库 2025 年末县级以上区划代码(CC0)，另加 2026 年新增草湖市、岑岭县</view>
+            <view class="privacy-h2">续期标记说明</view>
+            <view class="legend-list">
+                <view class="legend-row"><text class="mark">〇</text><text class="legend-desc">续期情况见备注</text></view>
+                <view class="legend-row"><text class="mark">×</text><text class="legend-desc">不可续期</text></view>
+                <view class="legend-row"><text class="mark">数字</text><text class="legend-desc">可续期年数，如 5 表示续期 5 年</text></view>
+            </view>
+        </view>
+    </view>
+
+    <!-- 特别鸣谢（默认折叠，点击展开） -->
+    <view class="section-card card fold-card">
+        <view class="fold-head" bindtap="toggleThanks">
+            <text class="fold-title">特别鸣谢</text>
+            <text class="fold-arrow {{thanksOpen ? 'fold-arrow-open' : ''}}">›</text>
+        </view>
+        <view class="fold-body" wx:if="{{thanksOpen}}">
+            <view class="fold-line" wx:for="{{thanks}}" wx:key="*this">· {{item}}</view>
+        </view>
+    </view>
+
+    <!-- 小程序更新日志（默认折叠，点击展开） -->
+    <view class="section-card card fold-card">
+        <view class="fold-head" bindtap="toggleAppLog">
+            <text class="fold-title">小程序更新日志</text>
+            <text class="fold-arrow {{appLogOpen ? 'fold-arrow-open' : ''}}">›</text>
+        </view>
+        <view class="fold-body" wx:if="{{appLogOpen}}">
+            <view class="fold-line" wx:for="{{appChangelog}}" wx:key="*this">· {{item}}</view>
+        </view>
+    </view>
+
+    <!-- 数据更新日志（默认折叠，展开后每个版本可单独展开） -->
+    <view class="section-card card fold-card">
+        <view class="fold-head" bindtap="toggleDataLog">
+            <text class="fold-title">数据更新日志</text>
+            <text class="fold-arrow {{dataLogOpen ? 'fold-arrow-open' : ''}}">›</text>
+        </view>
+        <view class="fold-body" wx:if="{{dataLogOpen}}">
+            <view class="ver-block" wx:for="{{dataVersions}}" wx:key="version">
+                <view class="ver-head" data-version="{{item.version}}" bindtap="toggleVersion">
+                    <text class="ver-name">{{item.version}}</text>
+                    <text class="ver-arrow {{item.open ? 'fold-arrow-open' : ''}}">›</text>
+                </view>
+                <view class="ver-body" wx:if="{{item.open}}">
+                    <view class="fold-line" wx:for="{{item.lines}}" wx:for-item="line" wx:key="*this">{{line}}</view>
+                </view>
+            </view>
+        </view>
+    </view>
+
+    <view class="footer-note">数据仅供参考 · 欢迎反馈错漏</view>
+</view>

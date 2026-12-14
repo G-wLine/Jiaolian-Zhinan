@@ -1,0 +1,328 @@
+{
+  "schemaVersion": 1,
+  "templateId": "workbuddy-native-basic",
+  "templateVersion": "1.0.0",
+  "framework": "native-wechat",
+  "files": [
+    {
+      "path": ".wbapp_Zp3XTlvAW6ITPb8pfwAc28.privacy.json",
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    {
+      "path": "IIN规则对照.md",
+      "sha256": "aed2b5e080e88d50c00cc5b8d6194c0c34ea143fcc38c2eee0820ba3375553ce"
+    },
+    {
+      "path": "app.js",
+      "sha256": "f3f1623d4312093e708ef6bc68ce36db41f6ddf8223049138c1cf14ac991bde9"
+    },
+    {
+      "path": "app.json",
+      "sha256": "d3e447d700285a288d82af72b3ebc22a2302566ed2eb72e03eee47707ceb628e"
+    },
+    {
+      "path": "app.wxss",
+      "sha256": "46d069703933c8bb3fb6a98b84f87f4da078741a86e39ee6ca408bca0de6f788"
+    },
+    {
+      "path": "data/areas.js",
+      "sha256": "8d9a864377b22b820e7241a84a4f4b4cf3d13eba95864fe4d4c57792660ad5c8"
+    },
+    {
+      "path": "data/bank-bins.js",
+      "sha256": "4b8867d8187ba52c2636597da776047aeb4e5a8f9473ffdd9fbaef79d203e1d3"
+    },
+    {
+      "path": "data/channels.js",
+      "sha256": "900957fa9121841b6e2d34f1653eff7b75b5db3d7afc1909548bf5d0c11e6782"
+    },
+    {
+      "path": "data/iin-table.js",
+      "sha256": "6c4b0ef730f5ddb58f57f8f4c56888e18d13643f2c39d9de9ae222a02fd7cd81"
+    },
+    {
+      "path": "data/mini-links.js",
+      "sha256": "d5ad993e8cbcb27194eee0c69a6dcc37aa722d44f8f0232f8f070c15462b3dcd"
+    },
+    {
+      "path": "data/platform-links.js",
+      "sha256": "d30597f5fe64b22865f123269e77eefbae82c6e289f98b69e0a1a4410aafc9b5"
+    },
+    {
+      "path": "data/rules.js",
+      "sha256": "07bc8181eae368ad75326c2c8815aa6eaf696dd01bb9c524b7935f7a7187af0b"
+    },
+    {
+      "path": "data/update-log.js",
+      "sha256": "a8d52e9bc8ea326ef5b6ba852c36170b60cd0437c582899e8adc79a4d6f8accf"
+    },
+    {
+      "path": "iOS真机验证.md",
+      "sha256": "2012b0db483082079c5c542609d8020a377e35c2ca4bb3029bbf7c1a9a4e941b"
+    },
+    {
+      "path": "images/logo-about.png",
+      "sha256": "6bb91a2b330635ba883867578c19b9fcb136d5217e6273d3509ad86d16f6ff7c"
+    },
+    {
+      "path": "images/pay/pay-alipay.png",
+      "sha256": "e52e63ba9f7a6212264e088ff9ed3b61c2bc498df35e05b99b440701a58c661e"
+    },
+    {
+      "path": "images/pay/pay-digital.png",
+      "sha256": "c033c8fb042b92dc8fa62d1dc70b4f0df4a67d0ad957b4914c1dbaa4314f3933"
+    },
+    {
+      "path": "images/pay/pay-other.png",
+      "sha256": "a7c855f0646944b64cd27e5323df745fe0344ac44cb00045d31a118e0d18baf9"
+    },
+    {
+      "path": "images/pay/pay-union.png",
+      "sha256": "f783112979af486e84d3283d65bba48a516cbff0d977f349ed545e18099a3050"
+    },
+    {
+      "path": "images/pay/pay-wechat.png",
+      "sha256": "07f020677b9a2e31865897e1ee13a15c5d1ebb0f8af65e344e65d79e42bf5d0c"
+    },
+    {
+      "path": "images/roast-duck.png",
+      "sha256": "767ecd71f2675336d963a9ed5b85dff83894d10cc71c7795f1c4e644cce05f70"
+    },
+    {
+      "path": "package.json",
+      "sha256": "c0c5daed927c993c037c0c1c1e730c06dc1d39c42882aecad74f0fd6aa118c4a"
+    },
+    {
+      "path": "pages/about/about.js",
+      "sha256": "5104f6265fcf80cbd203befae845255a895705c59a990dfb67b9944721a6c549"
+    },
+    {
+      "path": "pages/about/about.json",
+      "sha256": "51e18286a41f4ac70929dcd5454208008cecd454114b40178a7bb3f5ef316add"
+    },
+    {
+      "path": "pages/about/about.wxml",
+      "sha256": "b73912bc1e69ae815725bfbb72d3ef4b728ff4b36ff1235b03ec5ea71a83b0f8"
+    },
+    {
+      "path": "pages/about/about.wxss",
+      "sha256": "f1d8b64148cc9aa71893ea4c2edcf834428742dbbcdbdb507daa77b4ca967937"
+    },
+    {
+      "path": "pages/about-tool/about-tool.js",
+      "sha256": "957f71461aeb01ed9a2c05d3c448024a310bf6d7823e1332c31787fad2ac371e"
+    },
+    {
+      "path": "pages/about-tool/about-tool.json",
+      "sha256": "73593be57ffb0cdd64029017eee5f9e6da14f893569a7ad7fcd5582e36215136"
+    },
+    {
+      "path": "pages/about-tool/about-tool.wxml",
+      "sha256": "1c8d2f159ff81cce2949a9936ff61ed8a5f4a765604b8f23ee080560fa15d31d"
+    },
+    {
+      "path": "pages/about-tool/about-tool.wxss",
+      "sha256": "b1064407b5fc50a8b816e647ddcd4f0e1997bf12900e72eed64663d1105ca91a"
+    },
+    {
+      "path": "pages/app-log/app-log.js",
+      "sha256": "d141a1d863615699abe9c1e72084c90467fc8f7380d339d5060cfc6ac967bb3e"
+    },
+    {
+      "path": "pages/app-log/app-log.json",
+      "sha256": "ee6cb10376066794ee8d8ea661d45374a4b292f69d660a34d13fa5ad3a4c93d2"
+    },
+    {
+      "path": "pages/app-log/app-log.wxml",
+      "sha256": "4eae606fc1f46145a32c5ed8d460c21be4a49d81e113dd338777e61a995902ff"
+    },
+    {
+      "path": "pages/app-log/app-log.wxss",
+      "sha256": "b1064407b5fc50a8b816e647ddcd4f0e1997bf12900e72eed64663d1105ca91a"
+    },
+    {
+      "path": "pages/data-log/data-log.js",
+      "sha256": "79ddd1723eac10eb03311eb664e5fab981fae8f151f2e6d1bd63654bbcc5db03"
+    },
+    {
+      "path": "pages/data-log/data-log.json",
+      "sha256": "4eb2416c4197d9d659d2cd21678ab4e028393d5684e2ba326f379f92099e193d"
+    },
+    {
+      "path": "pages/data-log/data-log.wxml",
+      "sha256": "61229c94a32e917c3dacdf4bcb6e3263fc957c13d0b91dfb92dba2cb9892e357"
+    },
+    {
+      "path": "pages/data-log/data-log.wxss",
+      "sha256": "b1064407b5fc50a8b816e647ddcd4f0e1997bf12900e72eed64663d1105ca91a"
+    },
+    {
+      "path": "pages/detail/detail.js",
+      "sha256": "a5192b6aeed18d2b8647e59e9b30c5e8168b51962ffe5c32db6c0ee852db1eeb"
+    },
+    {
+      "path": "pages/detail/detail.json",
+      "sha256": "897a60446df5b0b234316f09b869a5279cb74414f4914de498c54ab22a04a8e0"
+    },
+    {
+      "path": "pages/detail/detail.wxml",
+      "sha256": "9de5df91aef959265f452e8ce1a8c648713d984abf8cd35860c705fab3ee310e"
+    },
+    {
+      "path": "pages/detail/detail.wxss",
+      "sha256": "bca64226b12ba46a68f6b233efcb4bf7860a19a4fdeb4de4191beed10173b3e9"
+    },
+    {
+      "path": "pages/feature/feature.js",
+      "sha256": "979612f7a08a559ffc11553255c3867fd204f31f993bc0f53ff4239e216552e8"
+    },
+    {
+      "path": "pages/feature/feature.json",
+      "sha256": "faf1dbf27d86242d2b145e1506fe7c0df4aac878eaa84381a74640f30749e5b6"
+    },
+    {
+      "path": "pages/feature/feature.wxml",
+      "sha256": "fff24a7a41baa5d7c1ed928601b5a963d5223a08b7ad8bdbac2042231bf2fcc8"
+    },
+    {
+      "path": "pages/feature/feature.wxss",
+      "sha256": "b1064407b5fc50a8b816e647ddcd4f0e1997bf12900e72eed64663d1105ca91a"
+    },
+    {
+      "path": "pages/index/index.js",
+      "sha256": "bfd75b7bac13c29153643c6dc0ac6f1fe0b720433e5dc7d632788793eb0d0f62"
+    },
+    {
+      "path": "pages/index/index.json",
+      "sha256": "063b9e064b9b15d01a22c3d35f15099c501bf79b86f212497fe5a3467a7a7191"
+    },
+    {
+      "path": "pages/index/index.wxml",
+      "sha256": "bbb3a02a31c6ce81ec36ac1f60c11f51652f05701f5fe21c36a68af2771a313c"
+    },
+    {
+      "path": "pages/index/index.wxss",
+      "sha256": "d019d388161a9d194b654935bf46fd2a8b5bf19c6b06ff5af460cdb595badf2d"
+    },
+    {
+      "path": "pages/notice/notice.js",
+      "sha256": "957f71461aeb01ed9a2c05d3c448024a310bf6d7823e1332c31787fad2ac371e"
+    },
+    {
+      "path": "pages/notice/notice.json",
+      "sha256": "3cef3de7ac320c954f9a3d4c6944c32d171c9834deca775d0fae92c417086242"
+    },
+    {
+      "path": "pages/notice/notice.wxml",
+      "sha256": "ae6e1218cc05c943ef31248cd37fccb5ba2c1832f4dd5e11d81ef345a545b7f6"
+    },
+    {
+      "path": "pages/notice/notice.wxss",
+      "sha256": "b1064407b5fc50a8b816e647ddcd4f0e1997bf12900e72eed64663d1105ca91a"
+    },
+    {
+      "path": "pages/privacy/privacy.js",
+      "sha256": "f621cd2b182f9cba0fa0cae56c3eadc0ee52dba57a3598240a0179447edb8457"
+    },
+    {
+      "path": "pages/privacy/privacy.json",
+      "sha256": "a13d29609080421755ff71ecd0fe63ee5361fddc0d507f69eab10b0cba258ca0"
+    },
+    {
+      "path": "pages/privacy/privacy.wxml",
+      "sha256": "81a1658419c216860c4d10ed3bc68712016dbddd173ae69f47972b4daeb837dc"
+    },
+    {
+      "path": "pages/privacy/privacy.wxss",
+      "sha256": "a128b709d1db160afd12edb1a96631c7576d3c7e392c42a7a6df45fcd20c71f9"
+    },
+    {
+      "path": "pages/privacy-body.wxml",
+      "sha256": "d5617019e2c5079d5907e3087b376f35f74dbc43c17170a55786a47c064ffecd"
+    },
+    {
+      "path": "pages/result/result.js",
+      "sha256": "e9511ce0eb9a0e12b0d83c1a07059e3b47143a6a94d1baf94a4d2d011fe81b60"
+    },
+    {
+      "path": "pages/result/result.json",
+      "sha256": "a872be9435a039ad0193cb90ddcb2d8a7b792d4cdadb465a8a08f51fdae05e3c"
+    },
+    {
+      "path": "pages/result/result.wxml",
+      "sha256": "b6827bdd2aaa3d7b258221167456f83bdfc03373df48f713cc966b8aa49599c3"
+    },
+    {
+      "path": "pages/result/result.wxss",
+      "sha256": "9c6c81601899ab299a73c9cd07580daeecfbf18f78d30752dbf7ff3a6eacbd65"
+    },
+    {
+      "path": "pages/thanks/thanks.js",
+      "sha256": "07e4e9f1d6149873dd95f4f51278f08205e684e76d654d04c4a3c207f7278f30"
+    },
+    {
+      "path": "pages/thanks/thanks.json",
+      "sha256": "47e6f0fd144bbe3b6be01bdd8445c87893bfd15c0c8d9707a681acc55aa9e50c"
+    },
+    {
+      "path": "pages/thanks/thanks.wxml",
+      "sha256": "d38f39c29a8f239a5ad7ba1324362e955a5183ec5bc6b69ffc9374f69b9ff621"
+    },
+    {
+      "path": "pages/thanks/thanks.wxss",
+      "sha256": "b1064407b5fc50a8b816e647ddcd4f0e1997bf12900e72eed64663d1105ca91a"
+    },
+    {
+      "path": "project.config.json",
+      "sha256": "a157123657daefeb629867688167e94f2ffd088f71194178aca07c7496cd9def"
+    },
+    {
+      "path": "sitemap.json",
+      "sha256": "c5ca07675a48df324042712e172c8ef0d0817a5e66ef246cf48184a0c3445771"
+    },
+    {
+      "path": "utils/aosp-notice.js",
+      "sha256": "745b6854e97dca00633d26d6732e67afdbed0588aae4c73acd5b3d04ef9b66d7"
+    },
+    {
+      "path": "utils/area.js",
+      "sha256": "bd6a5e662aa33394f46b4349d73f54904dda081ca33d4930b3bf8b3e1999fc9c"
+    },
+    {
+      "path": "utils/card-signals.js",
+      "sha256": "52aca45c471f57c2893663d362efb3a2b15e076c6ce0518642a5b9be92da9fcf"
+    },
+    {
+      "path": "utils/cloud-data.js",
+      "sha256": "d0b1bb6963ef75e98d8dbdcad3ee745adf56c7b68562c6a3c2225d12c44037a5"
+    },
+    {
+      "path": "utils/history.js",
+      "sha256": "61c7c01ce10d05705b8f44890cb1ecf55322e27d06ed0b8cf90267253b7497dc"
+    },
+    {
+      "path": "utils/nfc.js",
+      "sha256": "7dad0d08b79f8dbab10643466474a0dc1a519468c0f2a2564094bb9eb884d99a"
+    },
+    {
+      "path": "utils/privacy.js",
+      "sha256": "33bd0d0ac083eb7a0ab880efd12b9c89df200fdf631d84047edfda589a1bab03"
+    },
+    {
+      "path": "utils/search.js",
+      "sha256": "5e27b0241a9644035d3f44888b5599267e9ee250fe0c546e77ee8fd9c158cf01"
+    },
+    {
+      "path": "utils/selection.js",
+      "sha256": "d96cddf6bebd81a7447c74a6e1373c9cf607fd2a1c51f3b0cf8ee44514da64df"
+    },
+    {
+      "path": "发布说明.md",
+      "sha256": "42346ca2ef79b9d310a99c6b6416d1a7ca3895a510d21b7861d880511f06e31c"
+    },
+    {
+      "path": "小程序appid待填清单.md",
+      "sha256": "ea6422d20415d1ec75b88d94a79aac26a3ece4459f89f7a84a485bd4129f90f3"
+    }
+  ]
+}

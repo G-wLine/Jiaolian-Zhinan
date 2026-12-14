@@ -1,0 +1,25 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/result/result",
+    "pages/detail/detail",
+    "pages/about/about",
+    "pages/privacy/privacy",
+    "pages/about-tool/about-tool",
+    "pages/feature/feature",
+    "pages/notice/notice",
+    "pages/thanks/thanks",
+    "pages/app-log/app-log",
+    "pages/data-log/data-log"
+  ],
+  "window": {
+    "navigationBarTitleText": "交联指南",
+    "navigationBarBackgroundColor": "#1a73e8",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#f5f7fa",
+    "backgroundTextStyle": "light"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

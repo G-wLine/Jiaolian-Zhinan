@@ -1,0 +1,194 @@
+.page {
+    box-sizing: border-box;
+    width: 100%;
+    overflow-x: hidden;
+    padding: 28rpx 24rpx 60rpx;
+}
+
+.about-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    padding: 30rpx 0 44rpx;
+}
+
+.about-logo {
+    display: block;
+    width: 150rpx;
+    height: 150rpx;
+}
+
+.about-title {
+    margin-top: 16rpx;
+    font-size: 36rpx;
+    font-weight: 700;
+    color: #202124;
+}
+
+.about-version {
+    margin-top: 10rpx;
+    font-size: 23rpx;
+    color: #9aa0a6;
+}
+
+.section-card {
+    padding: 28rpx 30rpx;
+    margin-bottom: 20rpx;
+}
+
+.field-label {
+    font-size: 27rpx;
+    font-weight: 700;
+    color: #202124;
+    margin-bottom: 16rpx;
+}
+
+.about-text {
+    font-size: 25rpx;
+    color: #5f6368;
+    line-height: 1.9;
+    white-space: pre-wrap;
+    word-break: break-all;
+    overflow-wrap: break-word;
+}
+
+.legend-list {
+    display: flex;
+    flex-direction: column;
+}
+
+.legend-row {
+    display: flex;
+    align-items: center;
+    min-height: 56rpx;
+    border-bottom: 1rpx solid #f1f3f5;
+}
+.legend-row:last-child { border-bottom: none; }
+
+.legend-desc {
+    margin-left: auto;
+    font-size: 23rpx;
+    color: #8a9099;
+    text-align: right;
+}
+
+.mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 60rpx;
+    padding: 6rpx 14rpx;
+    background: #f1f3f5;
+    border-radius: 8rpx;
+    font-size: 24rpx;
+    font-weight: 600;
+    color: #5f6368;
+}
+
+.footer-note {
+    margin-top: 24rpx;
+    text-align: center;
+    font-size: 22rpx;
+    color: #a0a6ad;
+}
+
+/* 可折叠区块：默认收起，点击标题展开 */
+.fold-card {
+    padding: 0;
+}
+
+.fold-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 28rpx 30rpx;
+}
+
+.fold-title {
+    font-size: 27rpx;
+    font-weight: 700;
+    color: #202124;
+}
+
+.fold-arrow {
+    font-size: 36rpx;
+    color: #c0c4cc;
+    line-height: 1;
+    transition: transform 0.2s;
+}
+
+.fold-arrow-open {
+    transform: rotate(90deg);
+}
+
+.fold-body {
+    padding: 0 30rpx 28rpx;
+    border-top: 1rpx solid #f1f3f5;
+    overflow-x: hidden;
+}
+
+.fold-line {
+    padding-top: 16rpx;
+    font-size: 24rpx;
+    color: #5f6368;
+    line-height: 1.7;
+    word-break: break-all;
+    overflow-wrap: break-word;
+}
+
+/* 数据更新日志：版本列表，每个版本可单独展开 */
+.ver-block {
+    border-bottom: 1rpx solid #f1f3f5;
+}
+.ver-block:last-child { border-bottom: none; }
+
+.ver-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18rpx 0;
+}
+
+.ver-name {
+    font-size: 26rpx;
+    font-weight: 600;
+    color: #1a73e8;
+}
+
+.ver-arrow {
+    font-size: 32rpx;
+    color: #c0c4cc;
+    line-height: 1;
+    transition: transform 0.2s;
+}
+
+.ver-body {
+    padding: 0 0 18rpx;
+}
+
+.privacy-h2 {
+    margin-top: 16rpx;
+    margin-bottom: 6rpx;
+    font-size: 26rpx;
+    font-weight: 600;
+    color: #202124;
+}
+
+.privacy-status {
+    margin-top: 20rpx;
+    font-size: 24rpx;
+    color: #5f6368;
+}
+
+.privacy-revoke {
+    box-sizing: border-box;
+    width: 100%;
+    margin-top: 16rpx;
+    padding: 16rpx 0;
+    border: 1rpx solid #e0e0e0;
+    border-radius: 12rpx;
+    text-align: center;
+    color: #d93025;
+    font-size: 26rpx;
+}

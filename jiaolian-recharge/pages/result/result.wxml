@@ -1,0 +1,131 @@
+<view class="page">
+    <!-- 顶部搜索/筛选条 -->
+    <view class="filter-bar">
+        <view class="filter-search" bindtap="focusSearch">
+            <text class="filter-search-icon">⌕</text>
+            <text class="filter-search-text">{{keyword || '搜索'}}</text>
+        </view>
+    </view>
+    <view class="search-input-wrap" wx:if="{{showInput}}">
+        <input class="filter-input" value="{{keyword}}" placeholder="搜索" focus="{{inputFocus}}" confirm-type="search" bindinput="onInput" bindconfirm="applyKeyword" />
+        <view class="filter-input-clear" bindtap="clearKeyword">清除</view>
+    </view>
+
+    <!-- 筛选条件 -->
+    <view class="filter-row" wx:if="{{hasFilter}}">
+        <view class="active-filter" wx:if="{{keyword}}" bindtap="clearKeyword">关键词: {{keyword}} ×</view>
+        <view class="active-filter" wx:if="{{province && !area}}" bindtap="clearProvince">省级行政区划: {{province}} ×</view>
+        <view class="active-filter" wx:if="{{area}}" bindtap="clearArea">行政区划: {{areaName || area}} ×</view>
+        <view class="active-filter" wx:if="{{payNames}}" bindtap="clearPays">支付: {{payNames}} ×</view>
+        <view class="active-filter" wx:if="{{catNames}}" bindtap="clearCats">分类: {{catNames}} ×</view>
+        <view class="active-filter" wx:if="{{cardnoLabel}}" bindtap="clearCardno">{{cardnoLabel}} ×</view>
+        <view class="active-filter" wx:if="{{minNames}}" bindtap="clearMins">起充: {{minNames}} ×</view>
+    </view>
+
+    <!-- 支付方式多选筛选 -->
+    <view class="min-filter">
+        <view class="min-filter-head" bindtap="togglePayPanel">
+            <text class="min-filter-title">支付方式<text wx:if="{{payNames}}">：{{payNames}}</text><text wx:else>（可多选）</text></text>
+            <text class="min-filter-arrow">{{showPayPanel ? '收起 ▴' : '展开 ▾'}}</text>
+        </view>
+        <view class="min-scroll" wx:if="{{showPayPanel}}">
+            <view class="min-chip {{item.selected ? 'min-chip-on' : ''}}" wx:for="{{payTiers}}" wx:key="key" data-key="{{item.key}}" bindtap="onPayTierTap">{{item.label}}</view>
+        </view>
+    </view>
+
+    <!-- 渠道分类多选筛选 -->
+    <view class="min-filter">
+        <view class="min-filter-head" bindtap="toggleCatPanel">
+            <text class="min-filter-title">渠道分类<text wx:if="{{catNames}}">：{{catNames}}</text><text wx:else>（可多选）</text></text>
+            <text class="min-filter-arrow">{{showCatPanel ? '收起 ▴' : '展开 ▾'}}</text>
+        </view>
+        <view class="min-scroll" wx:if="{{showCatPanel}}">
+            <view class="min-chip {{item.selected ? 'min-chip-on' : ''}}" wx:for="{{catTiers}}" wx:key="key" data-key="{{item.key}}" bindtap="onCatTierTap">{{item.label}}</view>
+        </view>
+    </view>
+
+    <!-- 起充金额多选筛选 -->
+    <view class="min-filter">
+        <view class="min-filter-head" bindtap="toggleMinPanel">
+            <text class="min-filter-title">起充金额<text wx:if="{{minNames}}">：{{minNames}}</text><text wx:else>（可多选）</text></text>
+            <text class="min-filter-arrow">{{showMinPanel ? '收起 ▴' : '展开 ▾'}}</text>
+        </view>
+        <view class="min-scroll" wx:if="{{showMinPanel}}">
+            <view class="min-chip {{item.selected ? 'min-chip-on' : ''}}" wx:for="{{minTiers}}" wx:key="key" data-key="{{item.key}}" bindtap="onMinTierTap">{{item.label}}</view>
+        </view>
+    </view>
+
+    <!-- 结果统计 -->
+    <view class="result-meta">
+        <text>共找到 <text class="result-count">{{total}}</text> 条匹配记录</text>
+        <text class="sort-hint" bindtap="toggleGroup">{{groupMode ? '列表视图' : '按行政区划分组'}}</text>
+    </view>
+
+    <!-- 空态 -->
+    <view class="empty-view" wx:if="{{total === 0}}">
+        <text class="empty-icon">⌕</text>
+        <text class="empty-title">没有找到匹配的渠道</text>
+        <text class="empty-desc" wx:if="{{cardnoLabel}}">未找到适用渠道，请核对号段或调整筛选条件</text>
+        <text class="empty-desc" wx:else>试试更换关键词，或清除筛选条件</text>
+        <view class="empty-actions">
+            <view class="empty-btn" bindtap="resetAll">查看全部渠道</view>
+            <button class="feedback-btn empty-feedback" open-type="feedback">反馈更新</button>
+        </view>
+        <text class="empty-tip">如有新渠道信息，欢迎反馈给我们更新</text>
+    </view>
+
+    <!-- 分组视图 -->
+    <view wx:if="{{groupMode && total > 0}}">
+        <view class="group-block" wx:for="{{groups}}" wx:key="name">
+            <view class="group-title">{{item.name}}<text class="group-count">{{item.count}}</text></view>
+            <view class="channel-card card" wx:for="{{item.items}}" wx:for-item="c" wx:key="id">
+                <view class="card-body" data-id="{{c.id}}" bindtap="goDetail">
+                    <view class="card-head">
+                        <text class="card-city">{{c.city}}</text>
+                        <text class="card-min">起充 {{c.min}}</text>
+                    </view>
+                    <view class="card-app-row">
+                        <view class="card-app ellipsis">{{c.placeholder ? '暂未收录适用渠道' : (c.closed ? '暂停服务 · ' : '') + c.app}}</view>
+                        <view wx:if="{{!c.placeholder}}" class="mini-tag card-cat"><image class="mini-logo" src="{{c.categoryLogo}}" mode="aspectFit" /><text>{{c.category}}</text></view>
+                    </view>
+                    <view class="card-tags">
+                        <view class="mini-tag" wx:for="{{c.payTags}}" wx:for-item="t" wx:key="key"><image class="mini-logo" src="{{t.logo}}" mode="aspectFit" /><text>{{t.name}}</text></view>
+                    </view>
+                </view>
+                <view class="card-feedback">
+                    <button class="feedback-btn" open-type="feedback">反馈错误</button>
+                </view>
+            </view>
+        </view>
+    </view>
+
+    <!-- 列表视图 -->
+    <view wx:if="{{!groupMode}}">
+        <view class="channel-card card" wx:for="{{visible}}" wx:key="id">
+            <view class="card-body" data-id="{{item.id}}" bindtap="goDetail">
+                <view class="card-head">
+                    <view class="card-location">
+                        <text class="card-province">{{item.province}}</text>
+                        <text class="card-city">{{item.city}}</text>
+                    </view>
+                    <text class="card-min">起充 {{item.min}}</text>
+                </view>
+                <view class="card-app-row">
+                    <view class="card-app ellipsis">{{item.placeholder ? '暂未收录适用渠道' : (item.closed ? '暂停服务 · ' : '') + item.app}}</view>
+                    <view wx:if="{{!item.placeholder}}" class="mini-tag card-cat"><image class="mini-logo" src="{{item.categoryLogo}}" mode="aspectFit" /><text>{{item.category}}</text></view>
+                </view>
+                <view class="card-tags">
+                    <view class="mini-tag" wx:for="{{item.payTags}}" wx:for-item="t" wx:key="key"><image class="mini-logo" src="{{t.logo}}" mode="aspectFit" /><text>{{t.name}}</text></view>
+                </view>
+                <view class="card-foot" wx:if="{{item.note}}">
+                    <text class="card-note ellipsis">备注: {{item.note}}</text>
+                </view>
+            </view>
+            <view class="card-feedback">
+                <button class="feedback-btn" open-type="feedback">反馈错误</button>
+            </view>
+        </view>
+    </view>
+
+    <view class="list-end" bindtap="onReachBottom" wx:if="{{total > 0}}">{{visible.length >= total ? "— 已显示全部 —" : "上滑加载更多"}}</view>
+</view>
