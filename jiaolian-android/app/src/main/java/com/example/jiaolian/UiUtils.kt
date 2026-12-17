@@ -40,7 +40,7 @@ object Ui {
     val RED = Color.parseColor("#E21836")
 
     /** 与首页相同的蓝色渐变 */
-    fun gradientBlue() = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(HERO_BLUE, BLUE2))
+    fun gradientBlue() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(HERO_BLUE, BLUE2))
 
     fun rounded(color: Int, radiusRpx: Float, stroke: Int = 0, strokeColor: Int = BORDER): GradientDrawable {
         val g = GradientDrawable()

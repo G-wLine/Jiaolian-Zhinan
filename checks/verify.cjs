@@ -23,7 +23,7 @@ function lines(name){return fs.readFileSync(__dirname+'/'+name,'utf8').trim().sp
 let s;
 async function main(){
  const assets = __dirname+'/../jiaolian-android/app/src/main/assets/';
- for(const key of ['channels','iin-table','rules','areas','mini-links','update-log','bank-bins']){
+ for(const key of ['channels','iin-table','rules','areas','mini-links','update-log','bank-bins','transit-regions']){
    const android = JSON.parse(fs.readFileSync(assets+key+'.json','utf8'));
    const mini = JSON.parse(JSON.stringify(require(m+'/data/'+key+'.js')));
    assert.deepEqual(mini,android,key);
@@ -45,5 +45,11 @@ async function main(){
  assert.equal(checks.length,expected.length);
  for(const [i,item] of checks.entries())assert.deepEqual(await test(item),expected[i],item.label);
  console.log('PASS simulated NFC',checks.length);
+ await require('./octopus.cjs')();
+ await require('./lingnan.cjs')();
+ await require('./city-union.cjs')();
+ await require('./transit136.cjs')();
+ await require('./transit137.cjs')();
+ await require('./transit138.cjs')();
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

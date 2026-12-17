@@ -521,7 +521,7 @@
     width: 600rpx;
     flex-direction: column;
     align-items: center;
-    padding: 44rpx 40rpx 36rpx;
+    padding: 44rpx 32rpx 36rpx;
     background: #ffffff;
     border-radius: 28rpx;
 }
@@ -620,6 +620,7 @@
 }
 
 .nfc-info {
+    box-sizing: border-box;
     width: 100%;
     margin-top: 20rpx;
     padding: 12rpx 20rpx;
@@ -638,7 +639,8 @@
 
 .nfc-info-label {
     flex-shrink: 0;
-    width: 168rpx;
+    width: 5em;
+    margin-right: 8px;
     font-size: 23rpx;
     color: #9aa0a6;
 }
@@ -741,6 +743,9 @@
     flex: 1;
 }
 
+.nfc-face-toggle { padding:0 8rpx 0 16rpx; min-width:60rpx; line-height:60rpx; text-align:right; font-size:36rpx; color:#1a73e8; }
+.nfc-ppse-label { white-space:nowrap; font-size:21rpx; width:115rpx; }
+.nfc-value-yellow { color:#dba100; }
 .nfc-value-expired {
     color: #e53935;
 }
@@ -1037,3 +1042,5 @@
 }
 .nfc-check-result { display: block; margin-top: 12rpx; font-weight: 600; }
 .nfc-check-copy { padding: 20rpx 0 4rpx; font-size: 25rpx; color: #1558ad; }
+.nfc-apps { display:flex; flex-wrap:wrap; min-width:0; }
+.nfc-app-link { color:#1a73e8; margin-right:16rpx; padding-bottom:6rpx; word-break:normal; }

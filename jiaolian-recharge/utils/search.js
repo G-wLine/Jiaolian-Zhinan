@@ -1,7 +1,20 @@
 // 以 AOSP 入口为数据源，使用 IIN 表按卡种、号段和备注预先建立的关联。
 const dataset = require('../data/channels.js');
 const areaData = require('../data/areas.js');
-const cards = require('../data/iin-table.js');
+// 开发者会话仅留在进程内。搜索关键词不会改变会话。
+let developerSession=false;
+function beginReader(keyword) {
+    if(keyword==='114514') developerSession=true;
+    return developerSession || keyword==='978' || keyword==='438';
+}
+const allCards = require('../data/iin-table.js').map((r,index)=>Object.assign({},r,{
+    index, status:r.issuer==='114514'?'未入网':r.seg==='114514'?'未发卡':'',
+    seg:r.seg==='114514'?'':r.seg
+}));
+const cards = allCards.filter(r=>!r.status);
+const readable = allCards.filter(r=>r.status!=='未入网');
+const issuers = new Map(readable.filter(r=>/^\d{8}$/.test(r.issuer)).map(r=>[r.issuer,r]));
+function knownIssuer(code) { return issuers.has(code); }
 const meta = require('../data/rules.js').meta;
 const PAY_METHODS = [
     { key: 'digital', label: '数', name: '数字人民币', cls: 'tag-digital', logo: '/images/pay/pay-digital.png' },
@@ -41,10 +54,9 @@ const active = dataset.channels.filter(c => meta[c.id]);
 const sources = {};
 active.forEach(c => { sources[c.id] = Object.assign({}, c, meta[c.id]); });
 const byIin = {}, areas = new Set();
-cards.forEach((r, i) => {
-    r.index = i;
+readable.forEach(r=>{
     (byIin[r.iin] || (byIin[r.iin] = [])).push(r);
-    r.aliases.forEach(a => areas.add(normalize(a)));
+    if(!r.status) r.aliases.forEach(a => areas.add(normalize(a)));
 });
 const amounts = Array.from(new Set(active.map(c => tidy(c.min)).filter(Boolean)));
 const number = s => parseFloat(s.replace(/[^0-9.]/g,''));
@@ -121,8 +133,18 @@ function longestPrefix(pool,tail) {
     return {hits,segment:tail.slice(0,length)};
 }
 function matchIinTable(no,probe) {
-    const d=digits(no), rows=byIin[d.slice(0,8)];
-    if(!rows) return null;
+    const d=digits(no), group=byIin[d.slice(0,8)]||[];
+    const issuer=probe && issuers.get(probe.issuer);
+    const rows=probe ? group : group.filter(r=>!r.status);
+    // 机构代码只用于实读兜底，不能用未知卡号的尾部筛选另一家机构。
+    function fromIssuer() {
+        if(!issuer) return null;
+        const row=issuer.tags.includes('人社') && !probe.human ? primary(byIin[issuer.iin]) : issuer;
+        return Object.assign({},row,{matchedArea:row.area,matchedSeg:'',isFallback:false});
+    }
+    if(!rows.length) return fromIssuer();
+    if(!rows.some(r=>!r.seg) && allCards.some(r=>r.iin===rows[0].iin && !rows.includes(r) && !r.seg)
+        && !longestPrefix(rows,d.slice(8)).hits.length) return fromIssuer();
     const main=primary(rows), decision=probe?identity(rows,probe):{pool:rows.filter(r=>!r.catalogOnly),features:[]};
     function result(r,name,seg,unknown) {
         return Object.assign({},r,{name,matchedArea:r.area,matchedSeg:seg,isFallback:unknown,
@@ -140,6 +162,7 @@ function matchIinTable(no,probe) {
     // 只有手输或特征无法唯一确定时，才进入细分号段匹配。
     const {hits,segment}=longestPrefix(decision.pool,d.slice(8));
     if(same(hits,r=>r.name)) return result(hits[0],hits[0].name,segment,false);
+    if(issuer && !hits.length) return fromIssuer();
     const root=same(hits,r=>base(r.name))?base(hits[0].name):base(main.name);
     const fallback=rows.find(r=>r.name===root)||main;
     if(!probe) return result(fallback,root,segment,false);
@@ -158,7 +181,7 @@ function rowOf(r,id,seg) {
     const c=sources[id], ph=!c;
     const scope=seg || (r.isFallback?"":r.seg);
     const raw=scope?r.iin+'\n('+scope+')':(c&&c.iin.length===1?c.iinRaw:r.iin);
-    const noteHead=seg && !r.isFallback && r.append?r.iin+seg+' 对应':'';
+    const noteHead=(seg || r.matchedSeg!==undefined) && !r.isFallback && r.append?r.iin+seg+' 对应':'';
     const note=[c&&c.hint, c&&c.note,noteHead && noteHead+' '+r.area].filter(Boolean).join('；');
     return Object.assign({},c||{app:'无',min:'无',category:'无',renew:''},{
         id:r.index+'-'+id,sourceId:id,province:r.province,city:r.name,iin:[r.iin],iinRaw:raw,
@@ -182,11 +205,26 @@ function permits(id,t,d,probe) {
     if(!probe.human && !probe.bank && marks.some(m=>['单标','双标'].includes(m)&&n.includes(m+'除外'))) return false;
     return true;
 }
+function faceName(no,probe) {
+    const hit=matchIinTable(no,probe);
+    if(!hit) return '';
+    const row=byIin[hit.iin].find(r=>r.index===hit.index)||hit;
+    const tail=digits(no).startsWith(hit.iin)?digits(no).slice(8):'';
+    let face=row.face, length=0;
+    for(const r of byIin[hit.iin]) if(r.name===row.name && (!r.status || probe)) {
+        for(const key of r.seg.split(/[/／]/)) if(key.length>length && tail.startsWith(key)) {
+            face=r.face; length=key.length;
+        }
+    }
+    if(face && (!probe.human || row.tags.includes('人社'))) return face;
+    const place=probe.human && probe.issueAreaName || base(row.name);
+    return place+(probe.human?'居民服务一卡通':'交通一卡通');
+}
 function matchCardNo(no,probe) {
     const d=digits(no), t=matchIinTable(d,probe);
     if(!t) return [];
     const available=probe?[...new Set(t.ids.concat(t.extra))].sort((a,b)=>a-b):t.ids;
-    const ids=available.filter(id=>permits(id,t,d,probe));
+    const ids=available.filter(id=>permits(id,t,d.startsWith(t.iin)?d:t.iin,probe));
     return (ids.length?ids:[0]).map(id=>rowOf(t,id,t.matchedSeg));
 }
 function filterRows(list,o) {
@@ -225,6 +263,12 @@ function resolveKeyword(pool,term,channelHits,directHits) {
 }
 function searchChannels(opts) {
     const o=opts||{}, kw=normalize(o.keyword), p=normalize(o.province);
+    if(kw==='114514') {
+        if(!developerSession) return [];
+        return filterRows(allCards.filter(r=>r.status).map(r=>Object.assign(rowOf(r,0,''),{
+            city:r.name+'('+r.status+')',note:r.status, iinRaw:r.iin
+        })),o);
+    }
     const number=kw.replace(/-/g,'');
     if(o.cardno || /^\d{8,}$/.test(number)) return filterRows(matchCardNo(o.cardno||number,o.probe),o);
     let a=normalize(o.area),term=kw;
@@ -258,10 +302,10 @@ function searchChannels(opts) {
 }
 function getChannelById(id) {
     const parts=String(id).split('-');
-    if(parts.length===2 && cards[parts[0]]) return rowOf(cards[parts[0]],Number(parts[1]),'');
+    if(parts.length===2){const r=allCards[parts[0]];return r && !r.status ? rowOf(r,Number(parts[1]),'') : null;}
     const r=cards.find(c=>c.ids.includes(Number(id)));
     return r?rowOf(r,Number(id),''):null;
 }
 module.exports={PAY_METHODS,CATEGORIES,MIN_TIERS,sortMinTiers,getMinTiers:()=>MIN_TIERS,areaDisplayByCode,
-    getStats,hasArea,filterRows,matchIinTable,matchCardNo,matchByCardNo:matchCardNo,searchChannels,getChannelById,
+    beginReader,knownIssuer,getStats,hasArea,filterRows,faceName,matchIinTable,matchCardNo,matchByCardNo:matchCardNo,searchChannels,getChannelById,
     payTagsOf,categoryOf:c=>c.placeholder?'无':(meta[c.sourceId||c.id]||c).category};

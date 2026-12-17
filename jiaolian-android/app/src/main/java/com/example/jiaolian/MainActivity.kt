@@ -1,5 +1,8 @@
 package com.example.jiaolian
 
+import androidx.core.view.WindowCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -23,7 +26,8 @@ class MainActivity : AppCompatActivity() {
     private var nfcReader: NfcReader? = null
     private var nfcAdapter: NfcAdapter? = null
     private var nfcDialog: NfcDialog? = null
-    private var currentSession = CardSession() // 一次读卡的完整数据（八达通+交联），两页面共用
+    private var detailMatches = emptyList<SearchEngine.C>()
+    private var currentSession = CardSession() // 一次读卡的完整数据（交联、住建部、岭南通、八达通），各页面共用
     private val nfcUiHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var nfcTimeout: Runnable? = null
     private var devMode = false
@@ -39,7 +43,7 @@ class MainActivity : AppCompatActivity() {
     private var pagesContent: com.google.gson.JsonObject? = null
 
     private var currentResults: List<SearchEngine.C> = emptyList()
-    private var scanEpoch = 0L
+    @Volatile private var scanEpoch = 0L
     private var scanning = false
     private var scannedRows: List<SearchEngine.C>? = null
 
@@ -82,12 +86,25 @@ class MainActivity : AppCompatActivity() {
         pagesContent = try { com.google.gson.JsonParser.parseString(DataStore.assetText("pages-content.json")).asJsonObject } catch (e: Exception) { null }
         engine = SearchEngine()
         Ui.init(this)
-        Ui.statusBarHeight = resources.getIdentifier("status_bar_height", "dimen", "android").takeIf { it != 0 }?.let { resources.getDimensionPixelSize(it) } ?: 0
+        WindowCompat.setDecorFitsSystemWindows(window,false)
+        Ui.statusBarHeight=0 // 状态栏由根部的安全区域统一占位
         nfcReader = NfcReader()
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
 
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Ui.BG))
         container = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
+        val pages=FrameLayout(this)
+        container.addView(pages,matchParams())
+        statusFill=View(this)
+        container.addView(statusFill,FrameLayout.LayoutParams(-1,0,Gravity.TOP))
+        ViewCompat.setOnApplyWindowInsetsListener(container) { _,insets ->
+            val safe=insets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            pages.setPadding(safe.left,safe.top,safe.right,safe.bottom)
+            if(statusFill.layoutParams.height!=safe.top)
+                statusFill.layoutParams=FrameLayout.LayoutParams(-1,safe.top,Gravity.TOP)
+            insets
+        }
         setContentView(container)
 
         homeView = HomeView(this, engine,
@@ -95,7 +112,7 @@ class MainActivity : AppCompatActivity() {
                 val o = SearchEngine.SearchOpts(keyword = kw)
                 val digits = kw.filterNot { it.isWhitespace() || it == '-' }
                 if (Regex("[0-9]{8,}").matches(digits)) showMatches(engine.matchCardNo(digits),"手输号段")
-                else { doSearch(o); homeView.addHistory(kw,o) }
+                else { doSearch(o); if(kw!="114514") homeView.addHistory(kw,o) }
             },
             onAreaSearch = { opts ->
                 doSearch(opts)
@@ -119,13 +136,13 @@ class MainActivity : AppCompatActivity() {
             onMenu = { key -> if (key == "testMini") tryOpenOwnMini() else showAboutPage(key) },
             onNfc = { kw ->
                 // 开发者模式口令（同小程序）：978/438/114514
-                devMode = kw in setOf("978", "438", "114514")
-                if (devMode) Toast.makeText(this, when(kw) { "978" -> "您已进入开发者模式"; "438" -> "欢迎您莅临讨事集团"; else -> "你是一个一个一个啊" }, Toast.LENGTH_SHORT).show()
-                openNfcDialog()
+                val requested = kw in setOf("978", "438", "114514")
+                if (requested) Toast.makeText(this, when(kw) { "978" -> "您已进入开发者模式"; "438" -> "欢迎您莅临讨事集团"; else -> "你是一个一个一个啊" }, Toast.LENGTH_SHORT).show()
+                openNfcDialog(kw)
             },
             onHistory = { opts -> doSearch(opts) }
         )
-        container.addView(homeView.root, matchParams())
+        pages.addView(homeView.root, matchParams())
 
         resultView = ResultView(this, engine,
             onQuery = { opts ->
@@ -135,14 +152,14 @@ class MainActivity : AppCompatActivity() {
             onDetail = { c -> showDetail(c) },
             onBack = { onBackPressed() }
         )
-        container.addView(resultView.root, matchParams())
+        pages.addView(resultView.root, matchParams())
         resultView.root.visibility = View.GONE
 
         aboutPage = buildAboutPage()
-        container.addView(aboutPage, matchParams())
+        pages.addView(aboutPage, matchParams())
         aboutPage.visibility = View.GONE
         detailPage = ScrollView(this).apply { setBackgroundColor(Ui.BG); isVerticalScrollBarEnabled = false }
-        container.addView(detailPage, matchParams())
+        pages.addView(detailPage, matchParams())
         detailPage.visibility = View.GONE
 
         applyBarColors(true)
@@ -209,27 +226,25 @@ class MainActivity : AppCompatActivity() {
         addBackButtons()
     }
 
-    /** 一劳永逸：系统栏透明 + 内容延伸到栏下，系统栏永远=App对应位置颜色，不再逐页适配 */
-    private fun applyBarColors(isHome: Boolean) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-            window.statusBarColor = Color.TRANSPARENT
-            window.navigationBarColor = Color.TRANSPARENT
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                window.isNavigationBarContrastEnforced = false
-            }
+    private lateinit var statusFill:View
+    private fun applyBarColors(isHome:Boolean, dimmed:Boolean=false) {
+        val sdk=android.os.Build.VERSION.SDK_INT
+        val darkIcons=!isHome && sdk>=23
+        val top=when { isHome -> Ui.HERO_BLUE; currentPage==3 -> Ui.BG; else -> Ui.WHITE }
+        statusFill.setBackgroundColor(if(!isHome && sdk<23) Color.DKGRAY else top)
+        window.statusBarColor=Color.TRANSPARENT
+        window.navigationBarColor=if(sdk<26) Color.DKGRAY else Color.TRANSPARENT
+        if(sdk>=28) window.navigationBarDividerColor=Color.TRANSPARENT
+        if(sdk>=29) {
+            window.isNavigationBarContrastEnforced=false
+            window.isStatusBarContrastEnforced=false
         }
-        // 图标深浅跟随当前页面（首页蓝底白图标，其他白底深图标）
-        window.decorView.systemUiVisibility = if (isHome)
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-        else
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        WindowCompat.getInsetsController(window,window.decorView).apply {
+            isAppearanceLightStatusBars=darkIcons && !dimmed
+            isAppearanceLightNavigationBars=sdk>=26 && !dimmed
+        }
     }
-
-    /** 系统栏颜色：遮罩显示时压暗(与hero/底部被遮罩压暗后同色)；alpha=0x99 → 原色*0.4 */
-    private fun applyBarColorsDimmed() {
-        // 透明系统栏：遮罩压暗内容时系统栏下方也是遮罩色，自动一致，无需单独设置
-        applyBarColors(homeView.root.visibility == View.VISIBLE)
-    }
+    private fun applyBarColorsDimmed()=applyBarColors(currentPage==0,true)
 
     /** 给结果页/NFC页/关于页顶部加「← 返回」（幂等） */
     private fun addBackButtons() {
@@ -723,13 +738,18 @@ class MainActivity : AppCompatActivity() {
         showPage(1)
     }
 
-    private fun openNfcDialog() {
+    private fun openNfcDialog(keyword:String) {
+        var first=true
         nfcDialog?.dismiss()
         currentSession = CardSession()
         nfcDialog = NfcDialog(this, container,
-            onRead = { beginScan() },
+            onRead = {
+                devMode=ReaderMode.begin(if(first) keyword else "")
+                first=false
+                beginScan()
+            },
             onViewMatches = {
-                currentSession.transit?.let { showMatches(engine.matchCardNo(it.cardNo, cardProbe()),"本次读卡") }
+                showMatches(detailMatches, "本次读卡")
             },
             onMatchCardNo = { no ->
                 val rows = engine.matchCardNo(no)
@@ -740,27 +760,76 @@ class MainActivity : AppCompatActivity() {
             onDismiss = {
                 endScan()
                 nfcDialog = null
+                detailMatches = emptyList()
                 currentSession = CardSession()
                 devMode = false
                 applyBarColors(currentPage == 0)
             },
-            onShowOctopus = { if (currentSession.hasOctopus) renderOctopusPage() },
-            onBackToTransit = { if (currentSession.hasTransit) renderTransitPage() }
+            onSwitch = ::renderCardPage
         )
         nfcDialog!!.setOnShow { applyBarColorsDimmed() }
         nfcDialog!!.show()
     }
     private fun cancelNfcTimeout() { nfcTimeout?.let { nfcUiHandler.removeCallbacks(it) }; nfcTimeout = null }
 
-    /** 八达通结果 → 写入session并渲染八达通页 */
-    private fun showOctopusFound(oct: OctopusInfo) {
-        cancelNfcTimeout()
-        currentSession.octopus = oct
-        renderOctopusPage()
+    private fun renderCardPage(page: CardPage) {
+        when (page) {
+            CardPage.TRANSIT -> renderTransitPage()
+            CardPage.OCTOPUS -> renderOctopusPage()
+            CardPage.CITY_UNION -> {
+                val card = currentSession.cityUnion ?: return
+                detailMatches = card.channelIin?.let { engine.matchCardNo(it) }.orEmpty()
+                showDetail(NfcDialog.FoundInfo(
+                    page = page, cardName = card.name, cardNo = card.number,
+                    cardType = card.typeText, balance = card.balanceText, remark = card.remark, printed=card.printed,
+                    channelsUnlisted = card.channelsUnlisted
+                ))
+            }
+            CardPage.LINGNAN -> {
+                val card = currentSession.lingnan ?: return
+                detailMatches = engine.matchCardNo("31048703")
+                showDetail(NfcDialog.FoundInfo(
+                    page = page, cardName = card.name, cardType = card.typeText,
+                    cardNo = card.number, balance = card.balanceText, printed=card.number.isNotBlank(), remark = "岭南通充值渠道同广州交联"
+                ))
+            }
+            else -> {
+                val card=currentSession.local.firstOrNull { it.id==page.id } ?: return
+                detailMatches=card.iin?.let { engine.matchCardNo(it) }.orEmpty()
+                showDetail(NfcDialog.FoundInfo(page=page,cardName=card.name,cardNo=card.number,
+                    printed=card.printed,cardType=card.type,balance=card.balance,remark=card.note))
+            }
+        }
     }
+
+    private fun showDetail(info: NfcDialog.FoundInfo) {
+        val pages = listOfNotNull(
+            CardPage.TRANSIT.takeIf { currentSession.hasTransit },
+            CardPage.CITY_UNION.takeIf { currentSession.cityUnion != null },
+            CardPage.LINGNAN.takeIf { currentSession.lingnan != null },
+            CardPage.OCTOPUS.takeIf { currentSession.hasOctopus }
+        ) + currentSession.local.map { CardPage(it.id,it.name) }
+        val labels=pages.map { it.label }.toMutableSet()
+        if(currentSession.cityUnion!=null || currentSession.local.any { it.id in setOf("xm","metro","ru","cq") }) labels.add("住建部")
+        val apps=appDisplayNames()
+        val extra=apps.distinct().filterNot { it in labels ||
+            (it=="其他住建部" && ("住建部" in labels || "住建部" in apps)) }.joinToString("、")
+        val directory=CardSignals.directory(currentSession)
+        if(info.page!=CardPage.TRANSIT) detailMatches=detailMatches.filterNot { it.placeholder }
+        nfcDialog?.completeProgress()
+        nfcDialog?.showFound(info.copy(
+            ppse=directory.text,
+            remark=if(directory.denied) listOf(info.remark,"银联部分请以实际为准").filter { it.isNotBlank() }.joinToString("，") else info.remark,
+            alternatives = pages - info.page, otherApps=extra,
+            matchCount = detailMatches.count { !it.placeholder && !it.closed },
+            apduLog = debugLog(), devMode = devMode
+        ))
+    }
+
     /** 只渲染八达通页（从session取数，切换页面不改数据） */
     private fun renderOctopusPage() {
         val oct = currentSession.octopus ?: return
+        detailMatches = engine.matchCardNo("31048500")
         // 系统码判断：8005+8008=互通行，仅8008=八达通
         val has8005 = oct.systemCodes.any { it.equals("8005", true) }
         val has8008 = oct.systemCodes.any { it.equals("8008", true) }
@@ -770,15 +839,11 @@ class MainActivity : AppCompatActivity() {
             cardName = cardName,
             cardType = "${oct.icCode}($typeName)",
             cardNo = oct.idm,
-            systemCode = "",
-            octopusBalance = "HK$${"%.1f".format(oct.spendable)}（透支额度${oct.overdraft}）",
+            page = CardPage.OCTOPUS,
+            balance = "HK$${"%.1f".format(oct.spendable)}(透支额度${oct.overdraft})",
             remark = "八达通充值渠道同香港交联",
-            matchCount = 0,
-            isOctopus = true, hasTransitDetail = currentSession.hasTransit,
-            apduLog = debugLog(), devMode = devMode
         )
-        nfcDialog?.completeProgress()
-        nfcDialog?.showFound(info)
+        showDetail(info)
     }
 
     /** 读卡成功 → 弹层 found 态 */
@@ -791,7 +856,7 @@ class MainActivity : AppCompatActivity() {
         val n = v.toIntOrNull(16) ?: return "$v(未知卡)"
         return if (n in 0x97..0xC8) "$v(自定义)" else "$v(未知卡)"
     }
-    private fun interchangeText(v: String) = when (v) { "0001" -> "$v(互通卡)"; "0000" -> "$v(非互通卡)"; else -> swText(v) }
+    private fun interchangeText(v: String) = when (v) { "0001" -> "$v(互通卡)"; "0000" -> "$v(非互通卡)"; else -> v.ifBlank { "—" } }
     private fun cardStatusText(v: String) = when (v) { "00" -> "$v(未启用)"; "01" -> "$v(已启用)"; else -> if (v.isBlank()) "—" else v }
     private fun swText(v: String): String {
         if (v.isBlank()) return "—"
@@ -823,24 +888,18 @@ class MainActivity : AppCompatActivity() {
         return ""
     }
     /** 构造读卡probe（人社+区划+housing+marks），传给matchCardNo/search（对齐小程序） */
-    private fun debugLog() = if (devMode) currentSession.apduLogs.joinToString("\n") else ""
+    private fun debugLog() = if (devMode) (currentSession.apduLogs+CardSignals.directory(currentSession).log).joinToString("\n") else ""
     private fun cardProbe(): Map<String, Any?> {
         val ss = currentSession.ssse
         val area = ss?.issueAreaCode?.ifBlank { ss.initAreaCode }.orEmpty()
         return CardSignals.classify(currentSession,areaNameByCode(area),DataStore.bankBins)
     }
 
-    /** 交联结果 → 写入session并渲染交联页 */
-    private fun showNfcFound(result: CardReadResult, wallet: WalletInfo? = null) {
-        cancelNfcTimeout()
-        currentSession.transit = result
-        if (wallet != null) currentSession.walletDetail = wallet
-        renderTransitPage()
-    }
-    /** 只渲染交联页（从session取数，切换页面不改数据） */
     private fun renderTransitPage() {
         val merged = currentSession.transit ?: return
-        val matches = engine.matchCardNo(merged.cardNo, cardProbe())
+        val probe=cardProbe()
+        val matches = engine.matchCardNo(merged.cardNo, probe)
+        detailMatches = matches
         val wd = currentSession.walletDetail
         val issueDate = wd?.issueDate.orEmpty().ifBlank { "—" }
         val expiryDate = wd?.expiryDate.orEmpty().ifBlank { "—" }
@@ -849,15 +908,14 @@ class MainActivity : AppCompatActivity() {
         val remark = when {
             fb == null -> "仅供参考"
             fb.fallback -> "该卡无法判断具体卡名，\n请根据实际卡面确定"
-            // App无segNoteHead/Area字段，用matchedSeg/matchedArea拼等价文案（对齐小程序"IIN+号段 对应 区划，仅供参考"）
-            !fb.tableSeg.isNullOrBlank() && !fb.districtArea.isNullOrBlank() -> "${fb.tableIin}${fb.tableSeg} 对应 ${fb.districtArea}，仅供参考"
+            !fb.districtArea.isNullOrBlank() -> fb.tableIin+fb.tableSeg+" 对应 "+fb.districtArea
             else -> "仅供参考"
         }
-        // 电子现金：交通部电子现金探针命中=有
-        val eCash = if (currentSession.apduLogs.any { it.startsWith("APDU|TUnion|交通部电子现金|9000|") }) "有" else "无"
+        val eCash = CardSignals.directory(currentSession).cash
         // 过期判断
         val expired = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(expiryDate) && expiryDate < java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.ROOT).format(java.util.Date())
         val info = NfcDialog.FoundInfo(
+            face = engine.faceName(merged.cardNo,probe),
             cardName = matches.firstOrNull()?.city ?: "未知",
             // 同小程序：01国密/02双算法/其余(含空)都是国际
             algorithm = when (wd?.algorithm) { "01" -> "国密"; "02" -> "双算法"; else -> "国际" },
@@ -866,14 +924,12 @@ class MainActivity : AppCompatActivity() {
             issueDate = issueDate, expiryDate = expiryDate,
             cardType = cardTypeText(wd?.cardType ?: ""),
             cardStatus = cardStatusText(wd?.cardStatus ?: ""),
-            interchange = interchangeText(wd?.interchangeType ?: ""),
-            eCash = eCash, matchCount = matches.count { !it.placeholder && !it.closed }, remark = remark, expired = expired,
-            otherApps = appDisplayNames().joinToString("、").ifBlank { "无" },
-            hasOctopusDetail = currentSession.hasOctopus,
-            apduLog = debugLog(), devMode = devMode
+            managementError=wd?.managementError==true,
+            interchange = if(wd?.managementError==true) swText(wd.interchangeType) else interchangeText(wd?.interchangeType ?: ""),
+            eCash = eCash, remark = remark, expired = expired,
+            balance = wd?.balance ?: "—",
         )
-        nfcDialog?.completeProgress()
-        nfcDialog?.showFound(info)
+        showDetail(info)
     }
 
     private fun endScan() {
@@ -883,33 +939,45 @@ class MainActivity : AppCompatActivity() {
         runCatching { nfcAdapter?.disableReaderMode(this) }
     }
 
+    // 每个阶段只接收一个标签。切换技术时重开 ReaderMode，旧标签不能用于新阶段。
+    private fun armReader(
+        adapter: NfcAdapter, flags: Int, timeoutMs: Long,
+        onTimeout: () -> Unit, onTag: (Tag, Long) -> Unit
+    ): Boolean {
+        val token = scanEpoch
+        val claimed = java.util.concurrent.atomic.AtomicBoolean()
+        scanning = true
+        try {
+            adapter.enableReaderMode(this, { tag ->
+                if (token == scanEpoch && claimed.compareAndSet(false, true)) onTag(tag, token)
+            }, flags, null)
+        } catch (_: Exception) {
+            return false
+        }
+        nfcTimeout = Runnable {
+            if (token == scanEpoch && nfcDialog?.isShowing == true) onTimeout()
+        }.also { nfcUiHandler.postDelayed(it, timeoutMs) }
+        return true
+    }
+
     private fun beginScan() {
         endScan()
         nfcDialog?.readingProgress(0)
+        nfcDialog?.showScanHint("请将交通卡贴近手机背部")
         currentSession = CardSession()
         val adapter = nfcAdapter
         if (adapter == null || !adapter.isEnabled) {
             nfcDialog?.showError("可输入卡面 IIN 进行匹配", if(adapter==null) "此设备不支持 NFC" else "请先打开 NFC")
             return
         }
-        val token = scanEpoch
-        scanning = true
-        val claimed = java.util.concurrent.atomic.AtomicBoolean()
-        try {
-            adapter.enableReaderMode(this, { tag ->
-                if (claimed.compareAndSet(false,true)) readTag(tag,token)
-            }, NfcReader.enableFlags(0), null)
-        } catch (_: Exception) {
+        val started = armReader(adapter, NfcReader.TRANSIT_FLAGS, 20000L, onTimeout = {
+            endScan()
+            nfcDialog?.showError("请将卡片贴近手机背部重试","读卡超时")
+        }, onTag = ::readTag)
+        if (!started) {
             endScan()
             nfcDialog?.showError("请检查 NFC 设置，或输入卡面 IIN")
-            return
         }
-        nfcTimeout = Runnable {
-            if (token == scanEpoch && nfcDialog?.isShowing == true) {
-                endScan()
-                nfcDialog?.showError("请将卡片贴近手机背部重试","读卡超时")
-            }
-        }.also { nfcUiHandler.postDelayed(it,20000L) }
     }
 
     override fun onResume() {
@@ -928,6 +996,7 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onDestroy() {
         nfcDialog?.dismiss()
+        if(isFinishing) ReaderMode.exit()
         super.onDestroy()
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -945,32 +1014,54 @@ class MainActivity : AppCompatActivity() {
         }
         progress(5)
         val result = runCatching {
-            val (no, logs, wallet, ssse, unionBins) = reader.readTransitOnly(tag, ::progress)
-            val transit = if (no.isNotBlank()) CardReadResult(cardNo=no,logs=logs,walletDetail=wallet) else null
+            val (no, logs, wallet, ssse, unionBins, lingnan, cityUnion, local, shenzhen) = reader.readTransitOnly(tag, ::progress)
+            val transit = if (no.isNotBlank() || engine.knownIssuer(wallet?.issuer.orEmpty())) CardReadResult(cardNo=no,logs=logs,walletDetail=wallet) else null
             progress(94)
-            val extra = if (no.isBlank() || no.startsWith("310485")) runCatching { reader.readOctopusOnly(tag) }.getOrNull() else null
-            CardSession(extra?.first,transit,wallet,ssse,logs+extra?.second.orEmpty(),unionBins)
+            CardSession(transit = transit, walletDetail = wallet, ssse = ssse, apduLogs = logs, unionBins = unionBins,
+                lingnan = lingnan, cityUnion = cityUnion, local=local, shenzhen=shenzhen)
         }
         runOnUiThread {
             if (token != scanEpoch || nfcDialog?.isShowing != true) return@runOnUiThread
-            endScan()
-            currentSession = result.getOrNull() ?: CardSession()
-            nfcDialog?.setLog(debugLog(),devMode)
-            val oct = currentSession.octopus
-            val transit = currentSession.transit
-            when {
-                oct != null -> showOctopusFound(oct)
-                transit != null -> {
-                    showNfcFound(transit,currentSession.walletDetail)
-                    if (transit.cardNo.startsWith("310485")) {
-                        Toast.makeText(this,"已读取交联信息，未读取到八达通余额",Toast.LENGTH_SHORT).show()
-                    }
-                }
-                result.isFailure -> nfcDialog?.showError("请重新贴卡或输入卡面号段")
-                else -> nfcDialog?.showError(noUnionRemark())
+            val session = result.getOrNull()
+            if (session == null) {
+                endScan()
+                nfcDialog?.showError("请重新贴卡或输入卡面号段")
+                return@runOnUiThread
             }
+            val adapter = nfcAdapter
+            if (adapter == null || !NfcReader.needsOctopus(session)) {
+                finishScan(session)
+                return@runOnUiThread
+            }
+
+            endScan()
+            val started = armReader(adapter, NfcReader.OCTOPUS_FLAGS, 5000L, onTimeout = {
+                finishScan(session)
+            }) { fTag, fToken ->
+                val extra = runCatching { reader.readOctopusOnly(fTag) }.getOrNull()
+                runOnUiThread finish@{
+                    if (fToken != scanEpoch || nfcDialog?.isShowing != true) return@finish
+                    finishScan(session.copy(octopus = extra?.first, apduLogs = session.apduLogs + extra?.second.orEmpty()))
+                }
+            }
+            if (!started) finishScan(session)
         }
     }
+
+    private fun finishScan(session: CardSession) {
+        endScan()
+        currentSession = session
+        nfcDialog?.setLog(debugLog(),devMode)
+        when {
+            session.hasOctopus -> renderCardPage(CardPage.OCTOPUS)
+            session.hasTransit -> renderCardPage(CardPage.TRANSIT)
+            session.lingnan != null -> renderCardPage(CardPage.LINGNAN)
+            session.cityUnion != null -> renderCardPage(CardPage.CITY_UNION)
+            session.local.isNotEmpty() -> session.local.first().let { renderCardPage(CardPage(it.id,it.name)) }
+            else -> nfcDialog?.showError(noUnionRemark())
+        }
+    }
+
     private fun appDisplayNames() = (cardProbe()["apps"] as? List<*>)?.filterIsInstance<String>()?.toMutableList() ?: mutableListOf()
 
     private fun noUnionRemark(): String {

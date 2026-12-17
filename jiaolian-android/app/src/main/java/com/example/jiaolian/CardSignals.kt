@@ -5,9 +5,10 @@ object CardSignals {
     private val union = linkedMapOf("A000000333010101" to "银联借记","A000000333010102" to "银联贷记","A000000333010103" to "银联准贷记")
     private fun ascii(s:String) = s.chunked(2).map { it.toIntOrNull(16)?.toChar() ?: ' ' }.joinToString("")
     // 仅遍历完整 TLV，既不在字段值内搜索应用号，也不将状态字当作数据。
-    private fun fields(response: String, vararg tags: String): List<Pair<String,String>> {
+    private fun fields(response: String, vararg tags: String, direct:Boolean=false): List<Pair<String,String>> {
         val result = mutableListOf<Pair<String,String>>()
         val body = response.uppercase().removeSuffix("9000")
+        var complete=false
         fun walk(start: Int, end: Int, depth: Int) {
             if (depth > 8) return
             var pos = start
@@ -33,17 +34,24 @@ object CardSignals {
                 }
                 val stop = pos + 2 * len
                 if (stop > end) return
-                if (tag in tags) result.add(tag to body.substring(pos,stop))
-                if (first and 32 != 0) walk(pos,stop,depth+1)
+                if (direct || tag in tags) result.add(tag to body.substring(pos,stop))
+                if (!direct && first and 32 != 0) walk(pos,stop,depth+1)
                 pos = stop
             }
+            complete=true
         }
         walk(0,body.length,0)
+        if(direct && !complete) result.add("ERR" to "")
         return result
     }
 
     internal fun fidAid(response: String) = fields(response,"84","4F")
         .firstOrNull { it.second.length in 8..32 }?.second.orEmpty()
+
+    internal fun firstBasic(response:String) = fields(response,"9F0C").firstOrNull()?.second.orEmpty()
+
+    internal fun cityBasic(response: String) = fields(response, "9F0C")
+        .firstOrNull { CityUnionInfo.validBasic(it.second) }?.second
 
     internal fun binOf(response: String): String {
         for ((_,data) in fields(response,"9F0C")) {
@@ -66,6 +74,19 @@ object CardSignals {
         return ""
     }
 
+    internal fun directFields(hex:String)=fields(hex+"9000",direct=true)
+    internal fun directory(session:CardSession):PpseInfo {
+        val probes=session.apduLogs.filter { it.startsWith("APDU|") }.map { it.split('|') }
+            .filter { it.size>=6 && it[1] in listOf("金融","TUnion","PPSE") && it[4].startsWith("00A404") }
+        val entry=probes.firstOrNull { it[1]=="PPSE" }
+        val response=entry?.get(5).orEmpty().takeIf { entry?.get(3)=="9000" }.orEmpty()
+        val listed=fields(response,"4F").map { it.second }
+        val status=probes.associate { p->
+            val aid=p[4].part(5,5+(p[4].part(4,5).toIntOrNull(16) ?: 0))
+            aid to if(p[1]=="金融" && (p[3].uppercase() in setOf("ERR","6982","6985","6986") || p[3].length<4)) "受限" else p[3]
+        }
+        return PpseInfo(response,entry?.get(3).orEmpty(),listed,status,session.hasTransit,union)
+    }
     fun classify(session: CardSession, area:String, bins:Map<String,String>): Map<String,Any?> {
         val apps = linkedSetOf<String>()
         val counted = linkedSetOf<String>()
@@ -76,7 +97,7 @@ object CardSignals {
         var bank = ""
         val transitFids = mutableSetOf<String>()
         var cash = false
-        val ppse = mutableSetOf<String>()
+        val ppse = directory(session)
         for (p in hits) {
             val name = p[2]
             if (name.startsWith("FID")) {
@@ -89,7 +110,6 @@ object CardSignals {
                 continue
             }
             when (p[1]) {
-                "PPSE" -> ppse.addAll(fields(p[5],"4F").map { it.second })
                 "金融" -> {
                     selected.add(name)
                     val prefix = session.unionBins[name].orEmpty()
@@ -112,8 +132,9 @@ object CardSignals {
         }
         if (session.hasOctopus) counted.add("八达通")
         val other = linkedSetOf<String>()
-        for ((aid,name) in union) if (aid in ppse && name !in selected) other.add("假$name")
+        for ((aid,name) in union) if (ppse.fake(aid) && name !in selected) other.add("假$name")
         for (name in selected) other.add(labels.getValue(name))
+        if("住建部" in counted) apps.remove("其他住建部")
         apps.addAll(counted)
         apps.addAll(other)
         val marks = mutableListOf(when (counted.size + (if (selected.isEmpty()) 0 else 1)) {0 -> "单标"; 1 -> "双标"; else -> "三标"})
@@ -128,6 +149,6 @@ object CardSignals {
             "housing" to apps.any { it.endsWith("住建部") },"issueAreaName" to area,
             "issueAreaCode" to session.ssse?.let{it.issueAreaCode.ifBlank{it.initAreaCode}}.orEmpty(),
             "transit1001" to ("1001" in transitFids), "transit1002" to ("1002" in transitFids),
-            "marks" to marks,"apps" to apps.toList(),"cardType" to session.walletDetail?.cardType)
+            "issuer" to session.walletDetail?.issuer.orEmpty(),"marks" to marks,"apps" to apps.toList(),"cardType" to session.walletDetail?.cardType)
     }
 }

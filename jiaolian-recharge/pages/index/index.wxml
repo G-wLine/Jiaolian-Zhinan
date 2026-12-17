@@ -180,35 +180,48 @@
                 <view class="nfc-ok-icon">✓</view>
                 <text class="nfc-title">读取成功</text>
                 <view class="nfc-info">
-                    <view class="nfc-info-row"><text class="nfc-info-label">卡片名称</text><text class="nfc-info-value">{{nfcCardName}}</text></view>
-                    <view class="nfc-info-row"><text class="nfc-info-label">密钥版本</text><text class="nfc-info-value">{{nfcAlgorithm}}</text></view>
-                    <view class="nfc-info-row"><text class="nfc-info-label">算法标识</text><text class="nfc-info-value">{{nfcAlgMark}}</text></view>
-                    <view class="nfc-info-row"><text class="nfc-info-label">其他应用</text><text class="nfc-info-value">{{nfcOtherApps}}</text></view>
-                    <view class="nfc-info-row"><text class="nfc-info-label">启用标识</text><text class="nfc-info-value">{{nfcCardStatus}}</text></view>
-                    <view class="nfc-info-row"><text class="nfc-info-label">卡序列号</text><text class="nfc-info-value">{{nfcCardNo}}</text></view>
-                    <view class="nfc-info-row"><text class="nfc-info-label">启用日期</text><text class="nfc-info-value">{{nfcIssueDate}}</text></view>
                     <view class="nfc-info-row">
-                        <text class="nfc-info-label">有效日期</text>
-                        <view class="nfc-expiry-right">
-                            <text class="nfc-info-value {{nfcExpired ? 'nfc-value-expired' : ''}}">{{nfcExpiryDate}}</text>
-                            <text class="nfc-expired-badge" wx:if="{{nfcExpired}}">已过期</text>
+                        <text class="nfc-info-label">{{nfcShowingFace ? '卡面名称' : '卡片名称'}}</text>
+                        <text class="nfc-info-value">{{nfcShowingFace ? nfcFace : nfcCardName}}</text>
+                        <text class="nfc-face-toggle" wx:if="{{nfcFace}}" bindtap="onNfcFace" aria-label="切换名称">⇄</text>
+                    </view>
+                    <view class="nfc-info-row"><text class="nfc-info-label nfc-ppse-label">PPSE命中项</text><text class="nfc-info-value {{nfcPpseBad ? 'nfc-value-expired' : ''}}">{{nfcPpse}}</text></view>
+                    <block wx:if="{{nfcPage === 'transit'}}">
+                        <view class="nfc-info-row"><text class="nfc-info-label">密钥版本</text><text class="nfc-info-value">{{nfcAlgorithm}}</text></view>
+                        <view class="nfc-info-row"><text class="nfc-info-label">算法标识</text><text class="nfc-info-value {{nfcAlgTone}}">{{nfcAlgMark}}</text></view>
+                    </block>
+                    <view class="nfc-info-row">
+                        <text class="nfc-info-label">其他应用</text>
+                        <view class="nfc-info-value nfc-apps">
+                            <text wx:for="{{nfcLinks}}" wx:key="key" class="nfc-app-link" data-page="{{item.key}}" bindtap="onNfcSwitch">{{item.name}} ›</text>
+                            <text wx:if="{{nfcOtherApps}}">{{nfcOtherApps}}</text>
                         </view>
                     </view>
-                    <view class="nfc-expired-tip" wx:if="{{nfcExpired}}">当前卡片已过期，部分NFC充值渠道无法续期，请确认后再充值。</view>
-                    <view class="nfc-info-row"><text class="nfc-info-label">互通卡种</text><text class="nfc-info-value">{{nfcInterchange}}</text></view>
-                    <view class="nfc-info-row"><text class="nfc-info-label">卡种类型</text><text class="nfc-info-value">{{nfcCardType}}</text></view>
-                    <view class="nfc-info-row"><text class="nfc-info-label">电子现金</text><text class="nfc-info-value">{{nfcECash}}</text></view>
+                    <block wx:if="{{nfcPage === 'transit'}}">
+                        <view class="nfc-info-row"><text class="nfc-info-label">启用标识</text><text class="nfc-info-value">{{nfcCardStatus}}</text></view>
+                        <view class="nfc-info-row"><text class="nfc-info-label">卡序列号</text><text class="nfc-info-value">{{nfcCardNo}}</text></view>
+                        <view class="nfc-info-row"><text class="nfc-info-label">启用日期</text><text class="nfc-info-value">{{nfcIssueDate}}</text></view>
+                        <view class="nfc-info-row">
+                            <text class="nfc-info-label">有效日期</text>
+                            <view class="nfc-expiry-right">
+                                <text class="nfc-info-value {{nfcExpired ? 'nfc-value-expired' : ''}}">{{nfcExpiryDate}}</text>
+                                <text class="nfc-expired-badge" wx:if="{{nfcExpired}}">已过期</text>
+                            </view>
+                        </view>
+                        <view class="nfc-expired-tip" wx:if="{{nfcExpired}}">当前卡片已过期，部分NFC充值渠道无法续期，请确认后再充值。</view>
+                        <view class="nfc-info-row"><text class="nfc-info-label">互通卡种</text><text class="nfc-info-value {{nfcInterTone}}">{{nfcInterchange}}</text></view>
+                        <view class="nfc-info-row"><text class="nfc-info-label">卡种类型</text><text class="nfc-info-value {{nfcTypeTone}}">{{nfcCardType}}</text></view>
+                        <view class="nfc-info-row"><text class="nfc-info-label">电子现金</text><text class="nfc-info-value">{{nfcECash}}</text></view>
+                    </block>
+                    <block wx:else>
+                        <view class="nfc-info-row"><text class="nfc-info-label">卡序列号</text><text class="nfc-info-value">{{nfcCardNo}}</text></view>
+                        <view class="nfc-info-row"><text class="nfc-info-label">卡种类型</text><text class="nfc-info-value">{{nfcCardType}}</text></view>
+                    </block>
+                    <view class="nfc-info-row"><text class="nfc-info-label">可用余额</text><text class="nfc-info-value">{{nfcBalance}}</text></view>
                     <view class="nfc-info-row nfc-remark-row"><text class="nfc-info-label">备注说明</text><text class="nfc-info-value nfc-remark-value">{{nfcRemark}}</text></view>
                 </view>
-                <block wx:if="{{nfcUsable > 0}}">
-                    <text class="nfc-desc">按卡名和适用条件匹配到 {{nfcUsable}} 条充值渠道</text>
-                    <view class="nfc-primary" bindtap="onNfcViewMatches">查看匹配渠道</view>
-                </block>
-                <block wx:else>
-                    <text class="nfc-desc">未匹配到该卡号对应的渠道，可输入卡面IIN（号段）重试</text>
-                    <input class="nfc-input" type="number" placeholder="输入卡面IIN（号段）或完整卡号" value="{{nfcInputNo}}" bindinput="onNfcCardNoInput" />
-                    <view class="nfc-primary" bindtap="onNfcMatchCardNo">匹配渠道</view>
-                </block>
+                <text class="nfc-desc">按卡名和适用条件匹配到 {{nfcUsable}} 条充值渠道</text>
+                <view class="nfc-primary" bindtap="onNfcViewMatches">查看匹配渠道</view>
                 <view class="nfc-cancel" bindtap="onNfcClose">关闭</view>
             </block>
 
@@ -223,11 +236,11 @@
                         <text class="nfc-check-result" wx:if="{{nfcTestResult}}">{{nfcTestResult}}</text>
                     </view>
                     <view class="nfc-primary" bindtap="onNfcStartTest">{{nfcTesting ? '等待微信响应…' : '仅测试扫描启动'}}</view>
-                    <view class="nfc-check-copy" wx:if="{{!nfcTesting}}" bindtap="onCopyNfcReport">复制诊断信息（不含卡片数据）</view>
+                    <view class="nfc-check-copy" wx:if="{{!nfcTesting}}" bindtap="onCopyNfcReport">复制诊断信息(不含卡片数据)</view>
                 </block>
                 <text class="nfc-desc nfc-no-union" wx:if="{{nfcNoUnionRemark}}">{{nfcNoUnionRemark}}</text>
                 <block >
-                    <input class="nfc-input" type="number" placeholder="输入卡面IIN（号段）或完整卡号" value="{{nfcInputNo}}" bindinput="onNfcCardNoInput" />
+                    <input class="nfc-input" type="number" placeholder="输入卡面IIN(号段)或完整卡号" value="{{nfcInputNo}}" bindinput="onNfcCardNoInput" />
                     <view class="nfc-primary" bindtap="onNfcMatchCardNo">匹配渠道</view>
                 </block>
                 <view class="nfc-primary" wx:if="{{nfcCanRetry}}" bindtap="onNfcTap">重新读取</view>
@@ -245,7 +258,7 @@
     <view wx:if="{{devMode && probeVisible && nfcState !== 'idle'}}" class="log-overlay" catchtap="onToggleProbe">
         <view class="log-dialog" catchtap="onNfcPanelTap">
             <view class="nfc-probe-head">
-                <text class="nfc-probe-title">APDU 记录（{{nfcProbe.length}} 项）</text>
+                <text class="nfc-probe-title">APDU 记录({{nfcProbe.length}} 项)</text>
                 <text class="nfc-probe-copy" catchtap="onCopyProbe">复制</text>
             </view>
             <view class="nfc-probe-summary" wx:if="{{nfcProbeSummary}}">{{nfcProbeSummary}}</view>

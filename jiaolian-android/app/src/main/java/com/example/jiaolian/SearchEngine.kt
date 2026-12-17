@@ -4,6 +4,17 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 
 /** 两端使用相同的入口 ID、卡名顺序和原表适用范围。 */
+internal object ReaderMode {
+    // 仅 NFC 入口调用。一次性口令不影响原有持续会话。
+    var persistent=false
+        private set
+    fun begin(keyword:String):Boolean {
+        if(keyword=="114514") persistent=true
+        return persistent || keyword=="978" || keyword=="438"
+    }
+    fun exit() { persistent=false }
+}
+
 class SearchEngine {
     data class C(
         var id: String = "", var province: String = "", var city: String = "",
@@ -29,7 +40,7 @@ class SearchEngine {
 
     data class Card(val iin:String, val name:String, val seg:String, val area:String, val aliases:List<String>,
                     val province:String, val yellow:Boolean, val append:Boolean, val ids:List<Int>, val human:List<Int>, val extra:List<Int>,
-                    val tags:List<String>, val humanExtra:List<Int>,val catalogOnly:Boolean=false) {
+                    val tags:List<String>, val humanExtra:List<Int>,val catalogOnly:Boolean=false,val face:String="",val issuer:String="",val status:String="") {
         var index=0
     }
     data class Meta(val category:String, val app:String, val hint:String, val closed:Boolean,
@@ -41,15 +52,22 @@ class SearchEngine {
     }
     private val gson=Gson()
     private val meta=gson.fromJson(DataStore.assetText("rules.json"),Catalog::class.java).meta
-    private val cards=gson.fromJson<List<Card>>(DataStore.assetText("iin-table.json"),object:TypeToken<List<Card>>(){}.type)
+    private val allCards=gson.fromJson<List<Card>>(DataStore.assetText("iin-table.json"),object:TypeToken<List<Card>>(){}.type)
+        .mapIndexed { i,r ->
+            val status=when { r.issuer=="114514"->"未入网"; r.seg=="114514"->"未发卡"; else->"" }
+            r.copy(seg=if(r.seg=="114514") "" else r.seg,status=status).apply { index=i }
+        }
+    private val cards=allCards.filter { it.status.isEmpty() }
+    private val readable=allCards.filter { it.status!="未入网" }
+    private val issuers=readable.filter { Regex("[0-9]{8}").matches(it.issuer) }.associateBy { it.issuer }
+    fun knownIssuer(code:String)=code in issuers
     private val sources=DataStore.channels.filter{it.id in meta}.associateBy { it.id }
-    private val byIin=cards.groupBy { it.iin }
+    private val byIin=readable.groupBy { it.iin }
     private val areas=cards.flatMap { it.aliases }.map { norm(it) }.toSet()
     private val minTiers=(listOf("无")+sources.values.filter { it.id in meta }.map { tidy(it.min) }.filter { it.isNotBlank() }.distinct()
         .sortedWith(compareBy<String>{Regex("[^0-9.]").replace(it,"").toDoubleOrNull() ?: 1e9}.thenBy{it}))
         .mapIndexed{i,s->i.toString() to s}
     init {
-        cards.forEachIndexed { i,c->c.index=i }
         DataStore.statsChannels=meta.values.map{it.app}.distinct().size
     }
     companion object {
@@ -165,7 +183,18 @@ class SearchEngine {
     }
     fun matchIinTable(no:String,probe:Map<String,Any?>?=null):IinMatch? {
         val d=digits(no)
-        val rows=byIin[d.take(8)] ?: return null
+        val group=byIin[d.take(8)].orEmpty()
+        val rows=if(probe==null) group.filter { it.status.isEmpty() } else group
+        val issuer=(probe?.get("issuer") as? String)?.let { issuers[it] }
+        fun fromIssuer():IinMatch? {
+            val r=issuer ?: return null
+            val row=if("人社" in r.tags && probe?.get("human")!=true)
+                byIin.getValue(r.iin).firstOrNull { it.seg.isBlank() && "人社" !in it.tags } ?: r else r
+            return IinMatch(row)
+        }
+        if(rows.isEmpty()) return fromIssuer()
+        if(rows.none { it.seg.isBlank() } && allCards.any { it.iin==rows.first().iin && it.seg.isBlank() && it !in rows }
+            && rows.none { it.seg.split('/','／').any { seg->seg.isNotEmpty() && d.drop(8).startsWith(seg) } }) return fromIssuer()
         val main=rows.find{it.yellow && it.seg.isEmpty()} ?: rows.find{it.seg.isEmpty()} ?: rows.first()
         val decision=if(probe==null) Decision(rows.filterNot{it.catalogOnly}) else identity(rows,main,probe)
         decision.resolved?.let{return it}
@@ -181,6 +210,7 @@ class SearchEngine {
         val segment=tail.take(length)
         if(hits.isNotEmpty() && hits.all{it.name==hits.first().name})
             return IinMatch(hits.first(),matchedSeg=segment)
+        if(issuer!=null && hits.isEmpty()) return fromIssuer()
         val root=hits.map{base(it.name)}.distinct().singleOrNull() ?: base(main.name)
         val fallback=rows.find{it.name==root} ?: main
         if(probe==null)return IinMatch(fallback,root,segment)
@@ -227,11 +257,24 @@ class SearchEngine {
         if(probe["human"]!=true && (probe["bank"] as? String).isNullOrEmpty() && marks.any{(it=="单标"||it=="双标") && "${it}除外" in n})return false
         return true
     }
+    // 卡面只从已确定的同名行取值，不参与卡名或渠道筛选。
+    fun faceName(no:String,probe:Map<String,Any?>):String {
+        val hit=matchIinTable(no,probe) ?: return ""
+        val social=probe["human"]==true
+        val row=hit.card
+        val tail=digits(no).takeIf { it.startsWith(row.iin) }.orEmpty().drop(8)
+        val face=byIin[row.iin].orEmpty().filter { it.name==row.name }
+            .flatMap { r->r.seg.split('/','／').filter { it.isNotEmpty() && tail.startsWith(it) }.map { it.length to r.face } }
+            .maxByOrNull { it.first }?.second ?: row.face
+        if(face.isNotBlank() && (!social || "人社" in row.tags)) return face
+        val place=if(social) (probe["issueAreaName"] as? String).orEmpty().ifBlank { base(row.name) } else base(row.name)
+        return place+(if(social) "居民服务一卡通" else "交通一卡通")
+    }
     fun matchCardNo(no:String,probe:Map<String,Any?>?=null):List<C> {
         val d=digits(no)
         val t=matchIinTable(d,probe) ?: return emptyList()
         val available=if(probe==null) t.ids else (t.ids+t.extra).distinct().sorted()
-        val ids=available.filter{permits(it,t,d,probe)}
+        val ids=available.filter{permits(it,t,if(d.startsWith(t.iin)) d else t.iin,probe)}
         return ids.ifEmpty{listOf(0)}.map{rowOf(t.card,it,t)}
     }
     private fun paid(c:C,key:String)=when(key){
@@ -269,6 +312,12 @@ class SearchEngine {
     }
     fun search(o:SearchOpts):List<C> {
         val kw=norm(o.keyword);val p=norm(o.province)
+        if(kw=="114514") {
+            if(!ReaderMode.persistent) return emptyList()
+            return filterRows(allCards.filter { it.status.isNotEmpty() }.map { r ->
+                rowOf(r,0).apply { city=r.name+"("+r.status+")"; note=r.status; iinRaw=r.iin }
+            },o)
+        }
         val number=kw.replace("-","")
         if(o.cardno.isNotBlank() || Regex("[0-9]{8,}").matches(number))return filterRows(matchCardNo(o.cardno.ifBlank{number}),o)
         var area=norm(o.area);var term=kw

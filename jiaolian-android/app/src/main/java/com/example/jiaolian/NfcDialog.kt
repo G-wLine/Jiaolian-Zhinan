@@ -6,6 +6,15 @@ import android.view.*
 import android.widget.*
 import androidx.appcompat.app.AlertDialog
 
+data class CardPage(val id:String,val label:String) {
+    companion object {
+        val TRANSIT=CardPage("transit","交通部")
+        val CITY_UNION=CardPage("cityUnion","住建部")
+        val LINGNAN=CardPage("lingnan","岭南通")
+        val OCTOPUS=CardPage("octopus","八达通")
+    }
+}
+
 /**
  * NFC 读卡弹层 —— 三态视图在 init 时全部构建好，切换只改 visibility + 文字。
  * 绝不 removeAllViews 重建，从根上避免动态 addView 首帧空白问题。
@@ -17,11 +26,11 @@ class NfcDialog(
     private val onViewMatches: () -> Unit,
     private val onMatchCardNo: (String) -> Boolean,
     private val onDismiss: () -> Unit = {},
-    private val onShowOctopus: () -> Unit = {},
-    private val onBackToTransit: () -> Unit = {}
+    private val onSwitch: (CardPage) -> Unit
 ) {
     private var onShowCallback: (() -> Unit)? = null
     private var panelRef: LinearLayout? = null
+    private lateinit var faceToggle: TextView
     private var expiredTipView: android.widget.TextView? = null
     private var expiredBadge: android.widget.TextView? = null
     private lateinit var viewMatchesBtn: android.widget.TextView
@@ -39,7 +48,7 @@ class NfcDialog(
     private val scanHintText: TextView
     private val progressText: TextView
     private var circleProgress: CircleProgressView? = null
-    private val fRows = mutableMapOf<String, Pair<View, TextView>>()
+    private val fRows = mutableMapOf<String, Pair<LinearLayout, TextView>>()
     private val fDesc: TextView
     private val eMsg: TextView
     private lateinit var eMsgTitle: TextView
@@ -57,7 +66,7 @@ class NfcDialog(
             orientation = LinearLayout.VERTICAL
             background = Ui.rounded(Color.WHITE, 28f)
             layoutParams = FrameLayout.LayoutParams(Ui.rpx(600f), ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER }
-            setPadding(Ui.rpx(44f), Ui.rpx(40f), Ui.rpx(40f), Ui.rpx(36f))
+            setPadding(Ui.rpx(32f), Ui.rpx(40f), Ui.rpx(32f), Ui.rpx(36f))
             setOnClickListener { }
         }
 
@@ -141,7 +150,7 @@ class NfcDialog(
             setPadding(Ui.rpx(20f), Ui.rpx(12f), Ui.rpx(20f), Ui.rpx(12f))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(20f) }
         }
-        val fieldLabels = listOf("卡片名称", "密钥版本", "算法标识", "其他应用", "启用标识", "卡芯片号", "卡序列号", "启用日期", "有效日期", "互通卡种", "卡种类型", "电子现金", "可用余额", "备注说明")
+        val fieldLabels = listOf("卡片名称", "PPSE命中项", "密钥版本", "算法标识", "其他应用", "启用标识", "卡序列号", "启用日期", "有效日期", "互通卡种", "卡种类型", "电子现金", "可用余额", "备注说明")
         fieldLabels.forEachIndexed { idx, label ->
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -149,10 +158,19 @@ class NfcDialog(
                 minimumHeight = Ui.rpx(52f)
                 setPadding(0, Ui.rpx(6f), 0, Ui.rpx(6f))
             }
-            row.addView(Ui.text(ctx, label, 23f, Color.parseColor("#9aa0a6")).apply { layoutParams = LinearLayout.LayoutParams(Ui.rpx(168f), ViewGroup.LayoutParams.WRAP_CONTENT) })
+            row.addView(Ui.text(ctx, label, 23f, Color.parseColor("#9aa0a6")).apply { layoutParams = LinearLayout.LayoutParams(kotlin.math.ceil(paint.measureText("PPSE命中项")).toInt() + Ui.dp(8f), ViewGroup.LayoutParams.WRAP_CONTENT) })
             val valueText = Ui.text(ctx, "—", 25f, Color.parseColor("#202124"), true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
             fRows[label] = row to valueText
             row.addView(valueText)
+            if(label=="卡片名称") {
+                faceToggle=Ui.text(ctx,"⇄",34f,Ui.BLUE,true).apply {
+                    gravity=Gravity.CENTER
+                    minimumWidth=Ui.dp(40f)
+                    minimumHeight=Ui.dp(36f)
+                    contentDescription="切换卡面名称"
+                }
+                row.addView(faceToggle)
+            }
             if (label == "有效日期") {
                 expiredBadge = Ui.text(ctx, "已过期", 20f, Color.parseColor("#d93025"), true).apply {
                     background = Ui.rounded(Color.parseColor("#fdecea"), 100f)
@@ -162,12 +180,12 @@ class NfcDialog(
                 }
                 row.addView(expiredBadge)
             }
-            infoBox.addView(row)
-            // 行分隔线 1rpx #eceff1（最后一行不加）
-            if (idx != fieldLabels.size - 1) infoBox.addView(View(ctx).apply {
+            if (idx != 0) infoBox.addView(View(ctx).apply {
                 setBackgroundColor(Color.parseColor("#eceff1"))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+                row.tag = this
             })
+            infoBox.addView(row)
         }
         foundView.addView(infoBox)
         expiredTipView = Ui.text(ctx, "当前卡片已过期，部分NFC充值渠道无法续期，请确认后再充值。", 22f, Color.parseColor("#d93025")).apply {
@@ -181,14 +199,13 @@ class NfcDialog(
             gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(16f) }
         }
         foundView.addView(fDesc)
-        // 0匹配兜底：输入卡面IIN（对齐小程序 found 页 nfcMatches.length===0 分支）
+        // 手输仅属于读取失败页，成功页始终打开本次识别的结果。
         fInput = EditText(ctx).apply {
-            hint = "输入卡面IIN（号段）或完整卡号"; inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "输入卡面IIN(号段)或完整卡号"; inputType = android.text.InputType.TYPE_CLASS_NUMBER
             background = Ui.rounded(Color.WHITE, 8f, 2, Ui.BORDER); setPadding(Ui.rpx(20f), Ui.rpx(16f), Ui.rpx(20f), Ui.rpx(16f))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.rpx(80f)).apply { topMargin = Ui.rpx(16f) }
         }
-        foundView.addView(fInput)
         fMatchBtn = Ui.text(ctx, "匹配渠道", 26f, Color.WHITE, true).apply {
             background = Ui.rounded(Ui.BLUE, 12f); gravity = Gravity.CENTER
             setPadding(Ui.rpx(24f), Ui.rpx(20f), Ui.rpx(24f), Ui.rpx(20f))
@@ -200,7 +217,6 @@ class NfcDialog(
                 else if (onMatchCardNo(v)) dismiss()
             }
         }
-        foundView.addView(fMatchBtn)
         viewMatchesBtn = Ui.text(ctx, "查看匹配渠道", 26f, Color.WHITE, true).apply {
             background = Ui.rounded(Ui.BLUE, 12f); gravity = Gravity.CENTER
             setPadding(Ui.rpx(24f), Ui.rpx(20f), Ui.rpx(24f), Ui.rpx(20f))
@@ -212,13 +228,6 @@ class NfcDialog(
             gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(16f) }
             setOnClickListener { dismiss() }
         })
-        val backTransitBtn = Ui.text(ctx, "‹ 返回交联卡信息", 26f, Ui.BLUE).apply {
-            gravity = Gravity.CENTER; visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(12f) }
-            setOnClickListener { onBackToTransit() }
-        }
-        backTransitBtn.tag = "backTransit"
-        foundView.addView(backTransitBtn)
         val apduBtn = Ui.text(ctx, "查看原始APDU日志", 24f, Ui.BLUE).apply {
             gravity = Gravity.CENTER; visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(12f) }
@@ -227,9 +236,9 @@ class NfcDialog(
                 val lines = intentLogText.split("\n")
                 val apduRows = lines.filter { it.startsWith("APDU|") }
                 val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#1a1a1a")); setPadding(Ui.rpx(24f), Ui.rpx(16f), Ui.rpx(24f), Ui.rpx(16f)) }
-                // 头部：APDU 记录（N 项）+ 复制按钮
+                // 头部：APDU 记录(N 项）+ 复制按钮
                 val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-                head.addView(Ui.text(ctx, "APDU 记录（${apduRows.size} 项）", 24f, Color.parseColor("#ffffff"), true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+                head.addView(Ui.text(ctx, "APDU 记录（${apduRows.size} 项)", 24f, Color.parseColor("#ffffff"), true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
                 val copyBtn = Ui.text(ctx, "复制", 24f, Color.parseColor("#8ab4f8")).apply { setPadding(Ui.rpx(16f),0,0,0); setOnClickListener {
                     val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("APDU", intentLogText))
@@ -298,6 +307,8 @@ class NfcDialog(
             gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(8f) }
         }
         errorView.addView(eMsg)
+        errorView.addView(fInput)
+        errorView.addView(fMatchBtn)
         errorView.addView(Ui.text(ctx, "重新读取", 26f, Color.WHITE, true).apply {
             background = Ui.rounded(Ui.BLUE, 12f); gravity = Gravity.CENTER
             setPadding(Ui.rpx(24f), Ui.rpx(20f), Ui.rpx(24f), Ui.rpx(20f))
@@ -318,7 +329,13 @@ class NfcDialog(
             isVerticalScrollBarEnabled = false
             addView(panel,FrameLayout.LayoutParams(-1,-2))
         }
-        mask.setPadding(0,Ui.statusBarHeight+Ui.rpx(20),0,Ui.rpx(36))
+        // 遮罩延伸到系统栏下，只将可滚动内容限制在安全区域。
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mask) { v, insets ->
+            val b=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+                androidx.core.view.WindowInsetsCompat.Type.displayCutout() or androidx.core.view.WindowInsetsCompat.Type.ime())
+            v.setPadding(b.left,b.top+Ui.rpx(20),b.right,b.bottom+Ui.rpx(36))
+            insets
+        }
         mask.addView(scroll,FrameLayout.LayoutParams(Ui.rpx(600),-2,Gravity.CENTER))
     }
 
@@ -329,7 +346,7 @@ class NfcDialog(
     }
 
     fun show() {
-        if (mask.parent == null) { parent.addView(mask); onShowCallback?.invoke() }
+        if (mask.parent == null) { parent.addView(mask); androidx.core.view.ViewCompat.requestApplyInsets(mask); onShowCallback?.invoke() }
         showScanning()
     }
 
@@ -372,25 +389,36 @@ class NfcDialog(
         pulses.forEach { it.cancel() }
         scanningView.visibility = View.GONE
         errorView.visibility = View.GONE
-        if (fInput.parent !== foundView) {
-            errorView.removeView(fInput); errorView.removeView(fMatchBtn)
-            val afterDesc = foundView.indexOfChild(fDesc)+1
-            foundView.addView(fInput,afterDesc); foundView.addView(fMatchBtn,afterDesc+1)
-        }
         foundView.visibility = View.VISIBLE
         fRows.values.forEach { (row, tv) -> row.visibility = View.GONE; tv.text = "—" }
-        if (info.isOctopus) {
-            setRow("卡片名称", info.cardName)
+        setRow("卡片名称",info.cardName)
+        val title=fRows.getValue("卡片名称")
+        val label=title.first.getChildAt(0) as TextView
+        val prefs=ctx.getSharedPreferences("display",Context.MODE_PRIVATE)
+        var showFace=info.face.isNotBlank() && prefs.getBoolean("cardFace",false)
+        fun renderTitle() {
+            label.text=if(showFace) "卡面名称" else "卡片名称"
+            title.second.text=displayText(if(showFace) info.face else info.cardName).ifBlank { "—" }
+            faceToggle.contentDescription=if(showFace) "切换卡片名称" else "切换卡面名称"
+        }
+        faceToggle.visibility=if(info.face.isNotBlank()) View.VISIBLE else View.GONE
+        renderTitle()
+        faceToggle.setOnClickListener {
+            showFace=!showFace
+            prefs.edit().putBoolean("cardFace",showFace).apply()
+            renderTitle()
+        }
+        setRow("PPSE命中项",info.ppse)
+        if(info.ppse.endsWith("(异常)")) fRows.getValue("PPSE命中项").second.setTextColor(Color.parseColor("#d93025"))
+        showApps(info)
+        if (info.page != CardPage.TRANSIT) {
+            setRow("卡序列号", info.cardNo)
             setRow("卡种类型", info.cardType)
-            setRow("卡芯片号", info.cardNo)
-            setRow("可用余额", info.octopusBalance)
+            setRow("可用余额", info.balance)
             setRow("备注说明", info.remark)
         } else {
-            setRow("卡片名称", info.cardName)
             setRow("密钥版本", info.algorithm)
             setRow("算法标识", info.df69)
-            if (info.hasOctopusDetail) setRowClickable("其他应用", info.otherApps + " ›", onShowOctopus)
-            else setRow("其他应用", info.otherApps)
             setRow("启用标识", info.cardStatus)
             setRow("卡序列号", info.cardNo)
             setRow("启用日期", info.issueDate)
@@ -399,42 +427,57 @@ class NfcDialog(
             expiredBadge?.visibility = if (info.expired) View.VISIBLE else View.GONE
             setRow("互通卡种", info.interchange)
             setRow("卡种类型", info.cardType)
+            fun tint(key:String,value:String,ok:String,red:String?=null) {
+                val code=value.substringBefore("(")
+                if(code.length!=ok.length || !Regex("[0-9A-F]+").matches(code) || code==ok) return
+                val color=if(red==null || red==code) "#d93025" else "#DBA100"
+                fRows.getValue(key).second.setTextColor(Color.parseColor(color))
+            }
+            tint("卡种类型",info.cardType,"01","00")
+            if(!info.managementError)
+                tint("互通卡种",info.interchange,"0001","0000")
+            tint("算法标识",info.df69,"00")
             setRow("电子现金", info.eCash)
+            setRow("可用余额",info.balance)
             setRow("备注说明", info.remark)
         }
-        expiredTipView?.visibility = if (info.expired && !info.isOctopus) View.VISIBLE else View.GONE
-        if (info.isOctopus) {
-            fDesc.text = "八达通充值渠道同香港交联"
-            viewMatchesBtn.visibility = View.GONE; fInput.visibility = View.GONE; fMatchBtn.visibility = View.GONE
-        } else if (info.matchCount > 0) {
-            fDesc.text = "按卡名和适用条件匹配到 ${info.matchCount} 条充值渠道"
-            viewMatchesBtn.visibility = View.VISIBLE; fInput.visibility = View.GONE; fMatchBtn.visibility = View.GONE
-        } else {
-            fDesc.text = "未匹配到该卡号对应的渠道，可输入卡面IIN（号段）重试"
-            viewMatchesBtn.visibility = View.GONE; fInput.visibility = View.VISIBLE; fMatchBtn.visibility = View.VISIBLE
-        }
-        foundView.visibility = View.VISIBLE
-        // 八达通详情页显示"返回交联卡信息"
-        foundView.findViewWithTag<View>("backTransit")?.visibility = if (info.isOctopus && info.hasTransitDetail) View.VISIBLE else View.GONE
+        fRows.values.forEach { (row, _) -> (row.tag as? View)?.visibility = row.visibility }
+        expiredTipView?.visibility = if (info.expired) View.VISIBLE else View.GONE
+        fDesc.text = "按卡名和适用条件匹配到 "+info.matchCount+" 条充值渠道"
+        viewMatchesBtn.visibility = View.VISIBLE
         intentLogText = info.apduLog
         devModeOn = info.devMode
         refreshLogBtn()
         refreshLayout()
     }
+    private fun displayText(s:String)=s.replace('（','(').replace('）',')')
     private fun setRow(label: String, value: String) {
         val (row, tv) = fRows[label] ?: return
-        tv.text = value.ifBlank { "—" }
+        tv.text = displayText(value).ifBlank { "—" }
         tv.setTextColor(Color.parseColor("#202124"))
         row.setOnClickListener(null)
         row.visibility = View.VISIBLE
     }
-    /** 可点击行（其他应用→八达通详情） */
-    private fun setRowClickable(label: String, value: String, onClick: () -> Unit) {
-        val (row, tv) = fRows[label] ?: return
-        tv.text = value
-        tv.setTextColor(Ui.BLUE)
-        row.setOnClickListener { onClick() }
-        row.visibility = View.VISIBLE
+    private fun showApps(info:FoundInfo) {
+        val (row,tv)=fRows.getValue("其他应用")
+        val text=android.text.SpannableStringBuilder()
+        for(page in info.alternatives) {
+            if(text.isNotEmpty()) text.append("   ")
+            val from=text.length
+            text.append(displayText(page.label).replace(" ","\u00a0")).append("\u00a0›")
+            text.setSpan(object:android.text.style.ClickableSpan(){
+                override fun onClick(widget:View) { onSwitch(page) }
+                override fun updateDrawState(ds:android.text.TextPaint) { ds.color=Ui.BLUE; ds.isUnderlineText=false }
+            },from,text.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if(info.otherApps.isNotBlank() && info.otherApps!="无") {
+            if(text.isNotEmpty()) text.append("   ")
+            text.append(displayText(info.otherApps))
+        }
+        if(text.isEmpty()) text.append("无")
+        tv.movementMethod=if(info.alternatives.isEmpty()) null else android.text.method.LinkMovementMethod.getInstance()
+        tv.text=text
+        row.visibility=View.VISIBLE
     }
 
     /** 设置APDU日志（所有页面共用）；devMode且有日志时显示入口 */
@@ -456,11 +499,6 @@ class NfcDialog(
         scanningView.visibility = View.GONE
         foundView.visibility = View.GONE
         errorView.visibility = View.VISIBLE
-        if (fInput.parent !== errorView) {
-            foundView.removeView(fInput); foundView.removeView(fMatchBtn)
-            val afterMsg = errorView.indexOfChild(eMsg)+1
-            errorView.addView(fInput,afterMsg); errorView.addView(fMatchBtn,afterMsg+1)
-        }
         fInput.visibility = View.VISIBLE; fMatchBtn.visibility = View.VISIBLE
         eMsgTitle.text = title
         eMsg.text = message
@@ -471,13 +509,14 @@ class NfcDialog(
     fun showSimpleMessage(msg: String) = showError(msg)
 
     data class FoundInfo(
+        val face:String="", val ppse:String="—", val managementError:Boolean=false,
         val cardName: String = "", val algorithm: String = "", val df69: String = "",
         val otherApps: String = "无", val cardStatus: String = "", val cardNo: String = "",
         val issueDate: String = "", val expiryDate: String = "", val interchange: String = "",
         val cardType: String = "", val eCash: String = "无", val remark: String = "仅供参考",
-        val matchCount: Int = 0,
-        val isOctopus: Boolean = false, val systemCode: String = "", val octopusBalance: String = "",
-        val hasTransitDetail: Boolean = false, val hasOctopusDetail: Boolean = false, val apduLog: String = "", val devMode: Boolean = false,
+        val matchCount: Int = 0, val channelsUnlisted: Boolean = false, val printed:Boolean=false,
+        val page: CardPage = CardPage.TRANSIT, val balance: String = "",
+        val alternatives: List<CardPage> = emptyList(), val apduLog: String = "", val devMode: Boolean = false,
         val expired: Boolean = false
     )
 }
