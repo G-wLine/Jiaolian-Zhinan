@@ -29,6 +29,7 @@ async function main(){
    assert.deepEqual(mini,android,key);
  }
  console.log('PASS shared data');
+ require('./links139.cjs')();
  s=require(m+'/utils/search');
  for(const mode of ['manual','nfc','extra']){
    const examples=require('./'+mode+'.json'),expected=lines(mode+'.sha256');

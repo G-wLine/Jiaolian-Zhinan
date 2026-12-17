@@ -3,12 +3,20 @@ const search = require('../../utils/search.js');
 const cloudData = require('../../utils/cloud-data.js');
 // 微信小程序跳转链接（按渠道 id，逐步录入；无链接时回退为复制名称）
 const miniLinks = require('../../data/mini-links.js');
-// 支付宝小程序 / 云闪付小程序 / 普通APP 的浏览器直达 scheme
+// 支付宝和云闪付小程序的外部链接
 const platformLinks = require('../../data/platform-links.js');
 
 // 规范化 app 名为 platformLinks 的 key：去平台前缀、去换行、合并空格；保留 -功能 后缀
 function platformAppKey(app) {
     return String(app || '').replace(/\s*\n\s*/g, '').replace(/^\s*(微信|支付宝|云闪付)\s*[|/]\s*/, '').trim();
+}
+
+// 微信和支付宝存在同名入口，复制名称时也要按平台区分。
+function externalLink(c) {
+    const link = platformLinks[platformAppKey(c.app)] || '';
+    if (c.category === '支付宝小程序' && /^(alipays:|https:\/\/ur\.alipay\.com\/)/.test(link)) return link;
+    if (c.category === '云闪付小程序' && link.startsWith('upwallet:')) return link;
+    return '';
 }
 
 // 支付方式 key → 图标
@@ -56,13 +64,12 @@ Page({
                 isWechatMini = c.category === '微信小程序' && !!miniLinks[String(c.app || '').replace(/^微信\s*[|/]/, '').trim()] && !!wx.navigateToMiniProgram;
                 if (c.category === '微信小程序') copyText = '复制名称，去微信搜索';
                 // 有直达 scheme 的入口复制链接到浏览器打开；无链接回退复制名称去搜索
-                const pk = platformAppKey(c.app);
                 if (c.category === '支付宝小程序' || c.category === '云闪付小程序') {
                     const platform = c.category.replace('小程序','');
-                    copyText = !platformLinks[pk] ? '复制名称，去' + platform + '搜索'
+                    copyText = !externalLink(c) ? '复制名称，去' + platform + '搜索'
                         : typeof wx.openURL === 'function' ? '打开' + c.category : '复制链接，去浏览器打开';
                 }
-                else if (c.category === '官方APP' || c.category === '其他APP') copyText = platformLinks[pk] ? '复制链接，去浏览器打开' : '一键复制入口名称';
+                else if (c.category === '官方APP' || c.category === '其他APP') copyText = '一键复制入口名称';
                 // 给支付方式标签附加图标
                 (c.payTags || []).forEach(function (t) {
                     t.logo = PAY_LOGO[t.key] || PAY_LOGO.other;
@@ -146,8 +153,7 @@ Page({
 
     _doCopyApp: function (c) {
         const cat = c.category;
-        const pk = platformAppKey(c.app);
-        const scheme = platformLinks[pk];
+        const scheme = externalLink(c);
 
         if (scheme) {
             const copy = () => this._copyScheme(scheme, cat);
