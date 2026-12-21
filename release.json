@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "channel": "release",
+  "packageName": "com.example.jiaolian",
+  "versionCode": 147,
+  "versionName": "1.0.38",
+  "minSdk": 21,
+  "signerSha256": "8cae20207118b5ac0cb535c380f73f1bf5b30d094cc1235b1b1b1230e1c855e0",
+  "notes": "优化绵阳、厦门等地方钱包识别，增加长春城联退网提醒。切换卡面名称时保留识别结果，完善应用目录、电子现金和银联备注。补充制造商展示，复制及分享读卡日志时隐藏敏感响应。",
+  "files": {
+    "universal": "https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/releases/download/v1.0.38-147/Jiaolian-1.0.38-147.apk"
+  },
+  "sha256": "16f4d36a120c4cd9a0ec6d91c2cfed713a08d7cb135ca1dce6aa25aef17c8643"
+}
