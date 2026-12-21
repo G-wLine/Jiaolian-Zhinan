@@ -1,8 +1,11 @@
+const {activationInfo, resetHex} = require('./card-manufacturers');
 // iOS 微信自基础库 3.17.5 起支持 ISO-DEP。Android / 鸿蒙保留原有技术探测。
 // 1) 读取卡片物理标识（UID）
 // 2) 通过 SELECT 交通部电子钱包应用 AID，从 FCI 的 9F0C 标签解析卡号与有效期
 const wallets = require('./wallets');
 const cityWallet = require('./city-union');
+const {sakHex} = require('./cu-face-number');
+const pseDirectory = require('./pse-directory');
 const localWallets = require('./local-wallets');
 let adapter = null;
 let discovering = false;
@@ -15,7 +18,7 @@ const SELECT_AID_APDU = '00A4040008' + TUNION_AID;
 
 // 多 AID 顺序探测列表：type=aid(SELECT AID) / fid(SELECT FILE by DFI) / raw(固定APDU)
 // role=entry(PPSE，解析AID列表) / wallet(交通部钱包，顺便解析卡号) / union(银联，读BIN)
-// 顺序（2026-12-10 用户确认）：其他应用(苏州通/羊城通/住建部/澳门通/龙城通/数字人民币) → PPSE → 交通部钱包/现金 → 银联三条（最后）
+// 顺序（2026-12-10 用户确认）：其他应用(苏州通/羊城通/住建部/澳门通/龙城通/数字人民币) → PPSE → 交通部钱包/现金 → 银联三条 → 最后可选补读 PSE
 const PROBE_AIDS = [
     // 苏州通
     { cat: '苏州通', name: 'SUXIN.DDF01', aid: '535558494E2E4444463031', type: 'aid' },
@@ -23,6 +26,11 @@ const PROBE_AIDS = [
     { cat: '苏州通', name: 'SUXIN.DDF03', aid: '535558494E2E4444463033', type: 'aid' },
     { cat: '苏州通', name: 'SUXIN.DDF04', aid: '535558494E2E4444463034', type: 'aid' },
     { cat: '苏州通', name: 'SUXIN.DDF05', aid: '535558494E2E4444463035', type: 'aid' },
+    { cat: '深圳通', name: 'AP1.SZT', aid: '4150312E535A54', type: 'aid' },
+    { cat: '深圳通', name: 'SZT.WALLET.ENV', aid: '535A542E57414C4C45542E454E56', type: 'aid' },
+    { cat: '武汉通', name: 'AP1.WHCTC', aid: '4150312E5748435443', type: 'aid' },
+    { cat: '武汉通', name: 'AP1.WHCTCPBOC', aid: '4150312E574843544350424F43', type: 'aid' },
+    { cat: '澳门通', name: '澳門通錢包', aid: 'B0C4E954CDA8E558B0FC', type: 'aid' },
     { cat: '深圳通', name: 'PAY.SZT', aid: '5041592E535A54', type: 'aid' },
     // 羊城通
     { cat: '羊城通', name: 'PAY.APPY', aid: '5041592E41505059', type: 'aid' },
@@ -315,6 +323,7 @@ function parseManagementFile(hex) {
     const data = s.slice(0, -4);
     if (data.length < 22) return null; // 至少11字节
     return {
+        provinceCode: data.slice(8,12), cityCode: data.slice(12,16),
         interchange: data.substr(16, 4), // 字节9-10 (0-based 16)
         cardType: data.substr(20, 2),    // 字节11 (0-based 20)
     };
@@ -520,19 +529,28 @@ function readTransitWallet(options) {
         }
 
         // iOS 返回独立的 sw1、sw2。统一为原有解析器接收的 R-data + SW1 + SW2。
-        function transceive(apduHex, cb, meta) {
+        function transceive(apduHex, cb, meta, depth=0, prefix='') {
             if (settled) return;
             const apduMeta = meta || currentApduMeta || {};
             let replied = false;
             function reply(hex, err) {
                 if (settled || replied) return;
                 replied = true;
+                if(!err && hex && apduHex.startsWith('00') && depth<4){
+                    const sw=hex.slice(-4), le=sw.slice(-2);
+                    if(sw.startsWith('61')) return transceive('00C00000'+le,cb,apduMeta,depth+1,prefix+hex.slice(0,-4));
+                    if(/^6C..$/.test(hex) && (apduHex.length===10 || apduHex.startsWith('00A4'))){
+                        const noLe=apduHex.length>10 && apduHex.length===10+parseInt(apduHex.slice(8,10),16)*2;
+                        return transceive((noLe?apduHex:apduHex.slice(0,-2))+le,cb,apduMeta,depth+1,prefix);
+                    }
+                }
+                if(!err && hex && prefix) hex=prefix+hex;
                 if (options.onApdu) {
-                    const hidden = apduMeta.cat === '金融' || apduHex === INIT_PURCHASE_APDU || apduHex.startsWith('00B085');
+                    const hidden = apduMeta.cat === '金融' || apduHex === INIT_PURCHASE_APDU || apduHex.startsWith('00B085') || (apduMeta.cat==='PSE' && apduHex.startsWith('00B2'));
                     const visible = hidden && hex ? '[已隐藏]' + hex.slice(-4) : (hex || '');
                     try { options.onApdu(apduHex, visible, err, apduMeta); } catch (e) {}
                 }
-                if (ios && err && !(apduMeta.cat==='金融' && denied(err))) {
+                if (ios && err && apduMeta.cat!=='PSE' && !(apduMeta.cat==='金融' && denied(err))) {
                     const detail = err.errMsg || err.message || '';
                     // 应用不存在等卡片状态字属于正常探测。系统会话中断不能当成未命中。
                     if (err.tip || [13000,13013,13016,13019,13023].includes(err.errCode) ||
@@ -574,7 +592,7 @@ function readTransitWallet(options) {
                 }
                 const tech = cachedTech;
                 if (!tech || typeof tech.transceive !== 'function') {
-                    if (ios) fail({ errCode:13024 });
+                    if (ios && apduMeta.cat!=='PSE') fail({ errCode:13024 });
                     else reply(null,{ errCode:13015 });
                     return;
                 }
@@ -588,7 +606,11 @@ function readTransitWallet(options) {
                     success: connected,
                     fail: function (err) {
                         if (settled) return;
-                        if (ios && (!err || err.errCode !== 13022)) { fail(err || { errCode:13016 }); return; }
+                        if (ios && (!err || err.errCode !== 13022)) {
+                            if (apduMeta.cat==='PSE') reply(null,err || { errCode:13016 });
+                            else fail(err || { errCode:13016 });
+                            return;
+                        }
                         connected();
                     },
                 });
@@ -645,11 +667,43 @@ function readTransitWallet(options) {
         // 探测：按 PROBE_AIDS 顺序逐条发 APDU，逐条回调调试窗。
         // role=entry(PPSE/PSE)：解析返回 AID 列表供后续「列表命中」标记；
         // role=wallet(交通部钱包)：顺便解析卡号/有效期，避免主流程重复 SELECT。
-        function probeAids(cb) {
+        function readPseLast(done) {
+            const direct=hex=>fields(hex+'9000',[],true);
+            let retried=false;
+            const sel=pseDirectory.SELECT_PSE;
+            function retryOrFinish(partial=[]) {
+                // iOS 的系统扫描会话不能靠关闭 IsoDep 原地重建。
+                if(ios || retried) {done(partial);return;}
+                retried=true;
+                reconnectIsoDep(read);
+            }
+            function read() {
+                if(settled) return;
+                transceive(sel,(hex)=>{
+                    if(!hex||hex.length<4) {retryOrFinish();return;}
+                    if(!hex.endsWith('9000')) {done([]);return;}
+                    const sfi=pseDirectory.sfi(hex,direct);
+                    if(!sfi) {done([]);return;}
+                    const aids=new Set();
+                    function record(n) {
+                        if(n>16) {done([...aids]);return;}
+                        transceive(pseDirectory.recordCommand(n,sfi),(r)=>{
+                            if(!r||r.length<4) {retryOrFinish([...aids]);return;}
+                            if(!r.endsWith('9000')) {done([...aids]);return;}
+                            pseDirectory.recordAids(r,direct).forEach(a=>aids.add(a));
+                            record(n+1);
+                        },{cat:'PSE',name:'目录记录 '+n});
+                    }
+                    record(1);
+                },{cat:'PSE',name:'选择 PSE'});
+            }
+            read();
+        }
+        function probeAids(sak, cb) {
             const results = [];
             let supportedAids = [];
             let walletInfo = null, lingnan = null;
-            const extra = localWallets.create(transceive, fields, INIT_PURCHASE_APDU);
+            const extra = localWallets.create(transceive, fields, INIT_PURCHASE_APDU,sak);
             function emit(row) {
                 results.push(row);
                 if (options.onProbe) { try { options.onProbe(row); } catch (e) {} }
@@ -659,12 +713,11 @@ function readTransitWallet(options) {
                 if (i >= PROBE_AIDS.length) {
                     const complete = () => {
                         if (settled) return;
-                        cityWallet.verifyNumber(extra.city, walletInfo && walletInfo.cardNo);
-                        cb(results, supportedAids, walletInfo, lingnan, extra.city, extra.local, extra.sz);
+                        readPseLast(pseAids=>{
+                            if (!settled) cb(results, supportedAids, walletInfo, lingnan, extra.city, extra.local, extra.sz, pseAids);
+                        });
                     };
-                    if (!walletInfo && !lingnan && !extra.city && !Object.keys(extra.local).length)
-                        extra.fallback().then(complete,complete);
-                    else complete();
+                    complete();
                     return;
                 }
                 const item = PROBE_AIDS[i++];
@@ -704,7 +757,7 @@ function readTransitWallet(options) {
                         raw += ' | FID响应AID=' + (fidAid || '无') + ' → ' + outCat;
                         // FID 的 AID+归类也进调试窗（onApdu），供开发者模式查看
                         if (typeof options.onApdu === 'function') {
-                            try { options.onApdu('FID ' + item.aid + ' → AID', fidAid || '无', null, { cat: 'FID归类', name: item.name + '→' + outCat }); } catch (e) {}
+                            try { options.onApdu('', '', null, { cat: 'FID归类', name: item.name + ' → ' + (fidAid || '无') + ' (' + outCat + ')', info: true }); } catch (e) {}
                         }
                     }
                     const doEmit = function (panVal) {
@@ -712,6 +765,7 @@ function readTransitWallet(options) {
                             cat: outCat, name: outName, aid: item.aid,
                             subAid: subAidForCat,
                             directory: item.role==='entry' && present ? hex : '',
+                            cashResponse:item.aid==='A000000632010106' && present ? hex : '',
                             denied: item.role==='union' && (denied(err) || ['ERR','6982','6985','6986'].includes(sw)),
                             sw: sw || (err ? 'ERR' : ''), present: present,
                             pan: panVal || pan,
@@ -723,7 +777,7 @@ function readTransitWallet(options) {
                     // 取字节9-10互通卡种、字节11卡种类型(FCI的DF11可选，实卡多无，故从这里读)。
                     // 注意SELECT命令标准只支持P1=04按AID选应用，不能按FID选文件(6A86)，故直接用READ BINARY带SFI。
                     const emitRow = async function (panVal) {
-                        if (present && ['深圳通','苏州通','住建部','龙城通','澳门通'].includes(item.cat)) {
+                        if (present && ['武汉通','深圳通','苏州通','住建部','龙城通','澳门通'].includes(item.cat)) {
                             const resume = () => { if (!settled) doEmit(panVal); };
                             extra.application(hex, item.type==='fid'?'':item.aid, item.name).then(resume,resume);
                             return;
@@ -734,18 +788,29 @@ function readTransitWallet(options) {
                             return;
                         }
                         if (item.role === 'wallet' && present) {
-                            if (!walletInfo) {
-                                currentApduMeta = {cat:'TUnion',name:'交通部公共应用信息SFI15'};
-                                const file=await new Promise(resolve=>transceive(readBinaryBySfiApdu(0x15,0,30),
-                                    (r,e)=>resolve(e?'':cityWallet.body(r || '',30))));
-                                if (settled) return;
-                                if (file) walletInfo=parseWalletFci('9F0C1E'+file+hex);
+                            currentApduMeta = {cat:'TUnion',name:'交通部公共应用信息SFI15'};
+                            const file=await new Promise(resolve=>transceive(readBinaryBySfiApdu(0x15,0,30),
+                                (r,e)=>resolve(e?'':cityWallet.body(r || '',30))));
+                            if (settled) return;
+                            const selectedInfo=(fields(hex,['9F0C'])[0]||{}).value||'';
+                            if (!walletInfo && file) walletInfo=parseWalletFci('9F0C1E'+file+hex);
+                            else if (walletInfo && walletInfo.cardNo && file && selectedInfo.length>=56 &&
+                                cityWallet.part(file,10,20).replace(/^0+/,'')===walletInfo.cardNo) {
+                                for(const [date,offset,label] of [['issueDate',20,'启用日期'],['expiryDate',24,'有效日期']]) {
+                                    const reason=cityWallet.walletDateConflict(selectedInfo,file,offset,label);
+                                    if(reason) {
+                                        walletInfo[date+'Conflict']=reason;
+                                        walletInfo[date]='未核实';
+                                    }
+                                }
                             }
                             currentApduMeta = { cat: 'TUnion', name: '读管理信息文件SFI17' };
                             transceive(readBinaryBySfiApdu(0x17, 0, 0), function (binHex, binErr) {
                                 const mgmt = parseManagementFile(binHex);
                                 if (walletInfo) {
                                     if (mgmt) {
+                                        walletInfo.provinceCode = mgmt.provinceCode;
+                                        walletInfo.cityCode = mgmt.cityCode;
                                         walletInfo.cardType = mgmt.cardType;
                                         walletInfo.interchangeType = mgmt.interchange;
                                         raw += ' | 管理信息: 卡种类型=' + mgmt.cardType + ',互通卡种=' + mgmt.interchange;
@@ -809,7 +874,10 @@ function readTransitWallet(options) {
                 });
                 }
                 // PPSE / 银联探测前先重连 IsoDep，避免沿用前一条 ADF 上下文导致 SELECT 失败
-                if (item.role === 'entry' || item.role === 'union') reconnectIsoDep(sendItem);
+                if(item.name==='银联准贷记'){
+                    const resume=()=>{if(!settled) reconnectIsoDep(sendItem);};
+                    extra.fallback(walletInfo?.cardNo||'',!!lingnan).then(resume,resume);
+                } else if (item.role === 'entry' || item.role === 'union') reconnectIsoDep(sendItem);
                 else sendItem();
             }
             extra.start().then(next,next);
@@ -851,9 +919,9 @@ function readTransitWallet(options) {
             // FeliCa POLLING: 00 06 00 80 08 00 00（八达通官方小程序实测命令，System Code 0x0880）
             const poll = [0x00, 0x06, 0x00, 0x80, 0x08, 0x00, 0x00];
             const pollHex = bytesToHex(poll);
-            const emitApdu = function (apduHex, respHex, err, name) {
+            const emitApdu = function (apduHex, respHex, err, name, logStatus) {
                 if (options && typeof options.onApdu === 'function') {
-                    try { options.onApdu(apduHex, respHex, err, { cat: '八达通', name: name }); } catch (e) {}
+                    try { options.onApdu(apduHex, respHex, err, { cat: '八达通', name: name, logStatus }); } catch (e) {}
                 }
             };
             const emitProbe = function (name, sw, present, raw) {
@@ -901,7 +969,7 @@ function readTransitWallet(options) {
                             const offset = b.length >= 10 && b[0] === b.length ? 1 : 0;
                             const ok = b.length >= offset + 9 && b[offset] === 0x01;
                             const idm = bytesToHex(b.slice(offset + 1, offset + 9));
-                            emitApdu(pollHex, bytesToHex(b), null, '八达通Polling');
+                            emitApdu(pollHex, bytesToHex(b), null, '八达通Polling', ok ? '←' : 'ERR');
                             const ic = b.length >= offset + 17 ? bytesToHex(b.slice(offset+9, offset+11)).toLowerCase() : '';
                             doneProbe(idm, ok, ic);
                         },
@@ -912,6 +980,48 @@ function readTransitWallet(options) {
             try {
                 nfcf.connect({ success: tryPoll, fail: tryPoll });
             } catch (e) { pollFailed(); }
+        }
+
+        function readSak(res,done) {
+            const provided=sakHex(res && (res.sak != null ? res.sak : res.tag && res.tag.sak));
+            if(provided || ios || typeof api.getNfcA!=='function') {done(provided);return;}
+            let tech;
+            try {tech=api.getNfcA();} catch (_) {done('');return;}
+            if(!tech || typeof tech.getSak!=='function') {done('');return;}
+            let finished=false;
+            const finish=value=>{
+                if(finished) return;
+                finished=true;
+                clearTimeout(timer);
+                if(!settled) done(sakHex(value));
+            };
+            const timer=setTimeout(()=>finish(null),250);
+            try {tech.getSak({success:r=>finish(r&&r.sak),fail:()=>finish(null)});}
+            catch (_) {finish(null);}
+        }
+
+        function readResetInfo(res,done) {
+            const fromEvent=activationInfo(res);
+            if(fromEvent || typeof api.getIsoDep!=='function') {done(fromEvent);return;}
+            let tech;
+            try {tech=api.getIsoDep();} catch (_) {done('');return;}
+            // Some runtimes supply only APDU access: don't send a command or infer from UID.
+            const getter=tech && (typeof tech.getHistoricalBytes==='function' ? tech.getHistoricalBytes :
+                (typeof tech.getHiLayerResponse==='function' ? tech.getHiLayerResponse : null));
+            if(!getter) {done('');return;}
+            let answered=false;
+            const finishReset=value=>{
+                if(answered) return;
+                answered=true;
+                clearTimeout(watch);
+                if(!settled) done(value);
+            };
+            const watch=setTimeout(()=>finishReset(''),250);
+            try {
+                const returned=getter.call(tech,{success:r=>finishReset(activationInfo(r)||resetHex(r&&r.data)||resetHex(r)),fail:()=>finishReset('')});
+                const bytes=activationInfo(returned)||resetHex(returned);
+                if(bytes) finishReset(bytes);
+            } catch (_) {finishReset('');}
         }
 
         function onDiscovered(res) {
@@ -943,39 +1053,46 @@ function readTransitWallet(options) {
             if (options.onCard) options.onCard(uid);
 
             // 先读 SSSE，再探测交联钱包和其他应用，最后按岭南通应用或香港 IIN 决定是否补读 F。
-            readSsseInfo(function (ssse) {
-                reconnectIsoDep(function () {
-                    probeAids(function (probes, pseAids, info, lingnan, cityUnion, local, shenzhen) {
-                        const result = {
-                            uid: uid,
-                            ssse: ssse || null,
-                            lingnan, cityUnion, local, shenzhen, balance:info && info.balance,
-                            octopus: false,
-                            octopusIdm: '',
-                            probes: probes,
-                            pseAids: pseAids || [],
-                        };
-                        if (!info) {
-                            result.ssseOnly = !!(ssse && ssse.present);
-                            result.noWallet = true;
-                            finishTransit(result);
-                            return;
-                        }
-                        finishTransit(Object.assign(result, {
-                            cardNo: info.cardNo, issuer: info.issuer || '',
-                            issueDate: info.issueDate,
-                            expiryDate: info.expiryDate,
-                            algorithm: info.algorithm || '',
-                            df69: info.df69 || '',
-                            productId: info.productId || '',
-                            cardType: info.cardType || '',
-                            cardStatus: info.cardStatus || '',
-                            interchangeType: info.interchangeType || '',
-                            managementError: !!info.managementError,
-                            raw: info.raw,
-                        }));
+            readResetInfo(res, resetInfo => {
+                note('复位信息：' + (resetInfo || '未知'));
+                readSak(res,sak=>readSsseInfo(function (ssse) {
+                    reconnectIsoDep(function () {
+                        probeAids(sak, function (probes, pseAids, info, lingnan, cityUnion, local, shenzhen, pseDirectoryAids) {
+                            const result = {
+                                uid: uid, resetInfo,
+                                ssse: ssse || null,
+                                lingnan, cityUnion, local, shenzhen, balance:info && info.balance,
+                                octopus: false,
+                                octopusIdm: '',
+                                probes: probes,
+                                pseAids: pseAids || [],
+                                pseDirectoryAids: pseDirectoryAids || [],
+                            };
+                            if (!info) {
+                                result.ssseOnly = !!(ssse && ssse.present);
+                                result.noWallet = true;
+                                finishTransit(result);
+                                return;
+                            }
+                            finishTransit(Object.assign(result, {
+                                cardNo: info.cardNo, issuer: info.issuer || '',
+                                provinceCode:info.provinceCode||'', cityCode:info.cityCode||'',
+                                issueDate: info.issueDate,
+                                expiryDate: info.expiryDate,
+                                issueDateConflict:info.issueDateConflict||'',
+                                expiryDateConflict:info.expiryDateConflict||'',
+                                algorithm: info.algorithm || '',
+                                df69: info.df69 || '',
+                                productId: info.productId || '',
+                                cardType: info.cardType || '',
+                                cardStatus: info.cardStatus || '',
+                                interchangeType: info.interchangeType || '',
+                                managementError: !!info.managementError,
+                                raw: info.raw,
+                            }));
+                        });
                     });
-                });
+                }));
             });
         }
 

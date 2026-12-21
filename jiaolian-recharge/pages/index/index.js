@@ -1,10 +1,18 @@
+const {regionFromCityTitle}=require('../../utils/city-union');
+const {lingnanTitle:lingnanCityTitle,macauNumberUi}=require('../../utils/local-wallets');
 const search = require('../../utils/search.js');
 const areaUtil = require('../../utils/area.js');
 const cloudData = require('../../utils/cloud-data.js');
 const selection = require('../../utils/selection.js');
 const history = require('../../utils/history.js');
 const nfc = require('../../utils/nfc.js');
+const readLog = require('../../utils/read-log.js');
+const cardMakers = require('../../utils/card-manufacturers.js');
+const {shanghaiDebitFace}=require('../../utils/cu-face-number.js');
+const {numberUi:cuNumberUi}=require('../../utils/city-union.js');
 const wallets = require('../../utils/wallets.js');
+const transitName=require('../../utils/transit-name.js');
+const transitCodes=require('../../utils/transit-codes.js');
 // APDU状态字含义（读不到时显示状态字+含义）
 const SW_DESC = {
     '6A82': '文件未找到', '6A86': '参数错误', '6A80': '数据错误',
@@ -91,6 +99,7 @@ Page({
         nfcExpiryDate: '',     // 有效期至
         nfcInputNo: '',        // 手动输入的号段
         nfcExpired: false,      // 有效期是否早于当前日期
+        nfcDialogTop:0, nfcDialogScale:1, nfcMeasuringExpanded:false, nfcShowMore:false, nfcIssuerCode:'', nfcProvinceCode:'', nfcCityCode:'',
         nfcCardName: '',        // 匹配到的卡名（省份+城市）
         nfcIos: false,
         nfcCanRetry: true,
@@ -108,7 +117,8 @@ Page({
         nfcNoUnionRemark: '',   // 无交联时的失败提示
         devMode: false,         // 开发者模式：搜索框输入978后点NFC才显示APDU按钮
         probeVisible: false,    // APDU调试窗是否展开（对齐APP：点击才显示）
-        nfcProbe: [],           // AID探测调试日志（排查用）
+        nfcProbe: [],           // 读卡调试日志，含系统行
+        nfcApduCount: 0,        // 不含系统提示和归类信息
         nfcProbeSummary: '',    // 调试窗统计信息（pseAids与命中应用）
         nfcProgress: 0,         // 读卡进度百分比（按探测项推进）
         nfcProgressStyle: 'background: conic-gradient(#1a73e8 0%, #e8f0fe 0%)',
@@ -120,6 +130,7 @@ Page({
         aospNoRemind: false,    // 提示弹窗「不再提示」勾选状态
     },
 
+    onWithdrawnInfo(){ wx.showModal({title:'已退网',content:'请注意长春城联已退网',showCancel:false}); },
     onLoad: function () {
         const page = this;
         // 隐私政策按内容版本绑定：只有政策内容更新才重新同意(见 utils/privacy.js CONTENT_VERSION)
@@ -207,18 +218,59 @@ Page({
         if (this.data.devMode && this.data.nfcProbe.length) this.setData({ probeVisible: !this.data.probeVisible });
     },
 
-    // 复制调试窗全部APDU记录
+    nfcLogText: function () {
+        const rows=this.data.nfcProbe || [];
+        return rows.length ? readLog.clipboard(rows,this.data.nfcProbeSummary || readLog.summary(rows)) : '';
+    },
+
     onCopyProbe: function () {
-        const rows = this.data.nfcProbe || [];
-        if (!rows.length) return;
-        const text = (this.data.nfcProbeSummary || '')+'\n'+rows.map(function (r) {
-            if (r.isInfo) return r.cat + '  ' + r.name;
-            return r.cat + '  ' + r.name + '\n' + (r.status || '') + '\n' + (r.send || '') + '\n' + (r.recv || '');
-        }).join('\n\n');
+        const text=this.nfcLogText();
+        if (!text) return;
         wx.setClipboardData({
             data: text,
             success: function () { wx.showToast({ icon: 'none', title: 'APDU 记录已复制' }); },
         });
+    },
+
+    onShareProbe: function () {
+        const text=this.nfcLogText();
+        if(!text || this._sharingProbe) return;
+        const shareFailure=()=>wx.showToast({icon:'none',title:'无法分享，请先复制日志'});
+        if(typeof wx.shareFileMessage!=='function' || typeof wx.getFileSystemManager!=='function' || !wx.env || !wx.env.USER_DATA_PATH) {
+            shareFailure();
+            return;
+        }
+        this._sharingProbe=true;
+        const finish=()=>{this._sharingProbe=false;};
+        try {
+            wx.showModal({
+                title:'分享读卡日志',
+                content:'日志可能包含卡号等卡片信息。请确认接收对象，或先取消并长按复制需要的片段。',
+                confirmText:'继续分享',
+                success:res=>{
+                    if(!res.confirm) {finish();return;}
+                    const filePath=wx.env.USER_DATA_PATH+'/jiaolian-nfc-share.txt';
+                    let fs;
+                    let cleaned=false;
+                    const cleanup=()=>{
+                        if(cleaned) return;
+                        cleaned=true;
+                        try { fs.unlinkSync(filePath); } catch (_) {}
+                        finish();
+                    };
+                    try {
+                        fs=wx.getFileSystemManager();
+                        fs.writeFileSync(filePath,text,'utf8');
+                        wx.shareFileMessage({
+                            filePath, fileName:'交联指南读卡日志.txt',
+                            fail:err=>{ if(!/cancel|取消/i.test(String(err && (err.errMsg || err.message) || ''))) shareFailure(); },
+                            complete:cleanup
+                        });
+                    } catch (_) {cleanup();shareFailure();}
+                },
+                fail:finish
+            });
+        } catch (_) {finish();shareFailure();}
     },
 
     onHide: function () { if (this.data.nfcState !== 'idle') this.onNfcClose(); },
@@ -450,6 +502,7 @@ Page({
         this._devMode = dev;
         this._nfcApps = null;
         this._nfcPages = null;
+        this._nfcLayout = null;
         this._stopProgressTimer();
         // 先强制停掉残留的NFC扫描/连接(上次读卡失败的stopDiscovery可能是异步的)，
         // 否则紧接着startDiscovery会报13021「NFC扫描已启动」，点“重新读取”直接失败。
@@ -459,8 +512,8 @@ Page({
             nfcReport:'', nfcTestResult:'', nfcTesting:false,
             nfcState: 'scanning', nfcUid: '', nfcMatches: [], nfcError: '',
             nfcCardNo: '', nfcIssueDate: '', nfcExpiryDate: '', nfcInputNo: '',
-            nfcExpired: false, nfcCardName: '', nfcIos: env.ios, nfcCanRetry:true,
-            nfcRemark: '', nfcRemarkExtra: '', nfcRemarkIsFallback: false, nfcNoUnionRemark: '', nfcProbe: [], nfcProbeSummary: '', devMode: dev, probeVisible: false,
+            nfcDialogTop:0, nfcDialogScale:1, nfcMeasuringExpanded:false, nfcShowMore:false, nfcExpired: false, nfcCardName: '', nfcIos: env.ios, nfcCanRetry:true,
+            nfcRemark: '', nfcRemarkExtra: '', nfcRemarkIsFallback: false, nfcNoUnionRemark: '', nfcProbe: [], nfcApduCount: 0, nfcProbeSummary: '', devMode: dev, probeVisible: false,
             nfcOtherApps: '', nfcAlgorithm: '', nfcAlgMark: '', nfcECash: '', nfcCardType: '', nfcCardStatus: '', nfcInterchange: '',
             nfcProgress: 0, nfcProgressStyle: 'background: conic-gradient(#1a73e8 0%, #e8f0fe 0%)',
         });
@@ -485,17 +538,18 @@ Page({
                 const auxTip = (meta && meta.cat === '八达通') ? ' [FeliCa辅助探测，可能未用于本次匹配]' : '';
                 // 保留原调试窗格式：9000=成功(绿色✓9000)，其他=实际状态字/错误(区分显示)
                 const respText = String(resp || '');
-                const sw = err ? '' : respText.slice(-4).toUpperCase();
-                const ok = !!sw && sw === '9000';
+                const denied=err && /securityexception|access denied|permission denied|not allowed|forbidden|权限|禁止访问|拒绝访问|无权访问/i.test((err.errMsg || err.message || ''));
+                const sw = (meta && meta.logStatus) ||
+                    (err ? (denied ? '受限' : 'ERR') : respText.slice(-4).toUpperCase());
                 rows.push({
                     cat: (meta && meta.cat) || '', name: ((meta && meta.name) || '') + auxTip,
-                    status: ok ? '✓9000' : (err ? ('ERR ' + (err.errMsg || err.errCode || '未知')) : (sw || respText.slice(-4))),
-                    ok: ok,
-                    send: '发送: ' + apduText,
-                    recv: '返回: ' + (err ? ('失败 ' + (err.errMsg || err.errCode || '未知')) : respText),
+                    ...readLog.statusStyle(sw),
+                    command: apduText,
+                    send: apduText ? '发送: ' + apduText : '',
+                    recv: err ? '返回: 失败 ' + (err.errMsg || err.message || err.errCode || '未知') : (respText ? '返回: ' + respText : ''),
                     isApdu: true,
                 });
-                page.setData({ nfcProbe: rows });
+                page.setData({ nfcProbe: rows.map(readLog.redact), nfcApduCount: rows.filter(r=>!r.isInfo).length, nfcProbeSummary:readLog.summary(rows) });
             },
             onProbe: function (row) {
                 if (scan !== page._scan) return;
@@ -508,11 +562,7 @@ Page({
         }).then(function (res) {
             if (scan !== page._scan) return;
             const probe = signals.classify(res, search.areaDisplayByCode);
-            const hitProbes = (res.probes || []).filter(p => p && p.present);
-            page.setData({
-                nfcProbeSummary: probe.ppse.log+'\n命中项(' + hitProbes.length + '): ' + hitProbes.map(p=>p.name).join(', ')
-                    + ' || 归类: ' + probe.apps.join(', '),
-            });
+            page.setData({nfcProbeSummary:readLog.summary(page.data.nfcProbe,probe.ppse.log)});
             const hasTransit=!!res.cardNo || search.knownIssuer(probe.issuer);
             if (!hasTransit && !res.lingnan && !res.octopusPage && !res.cityUnion && !Object.keys(res.local || {}).length) {
                 const names = probe.apps.slice();
@@ -531,25 +581,33 @@ Page({
             const today = now.getFullYear() + '-'
                 + String(now.getMonth() + 1).padStart(2, '0') + '-'
                 + String(now.getDate()).padStart(2, '0');
-            const expired = !!res.expiryDate && res.expiryDate < today;
+            const expired = !res.expiryDateConflict && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(res.expiryDate||'') && res.expiryDate < today;
             // 先判定卡名，再按渠道限制筛选
             return cloudData.ensureLoaded().then(function () {
                 if (scan !== page._scan) return;
                 const pages = {};
+                const hasTransitApp=hasTransit || (res.probes||[]).some(p=>p.present &&
+                    /^(A000000632010105|A000000632010106)$/.test(p.subAid || p.aid || ''));
                 for (const id of Object.keys(res.local || {})) {
                     const entry = res.local[id];
-                    pages[id] = Object.assign({}, entry.page, {
+                    pages[id] = Object.assign({}, entry.page,
+                        id==='mac'?macauNumberUi(entry.page.nfcCardNo,hasTransitApp):
+                            (hasTransit && ['my','cd'].includes(id)) ? {nfcFaceNumber:'',nfcFaceNumberReason:'有交通部应用的卡，不显示地方钱包卡面卡号。'}:{}, {
                         nfcMatches: entry.channelIin ? search.matchCardNo(entry.channelIin) : []
                     });
                 }
                 if (res.cityUnion) {
-                    const {page: detail, channelIin} = res.cityUnion;
-                    pages.cityUnion = detail;
-                    detail.nfcMatches = channelIin ? search.matchCardNo(channelIin) : [];
+                    const {page: detail, channelIin, cityCode} = res.cityUnion;
+                    const dual=hasTransitApp;
+                    const printed=shanghaiDebitFace(cityCode,detail.nfcFaceNumber,!dual&&probe.ppse.shanghaiDebitOnly);
+                    pages.cityUnion=Object.assign({},detail,cuNumberUi(detail,dual,printed),{
+                        nfcMatches:channelIin ? search.matchCardNo(channelIin) : []
+                    });
                 }
                 if (res.lingnan) {
                     pages.lingnan = wallets.lingnanPage(res.lingnan);
                     pages.lingnan.nfcPrinted = !!res.lingnan.number;
+                    pages.lingnan.nfcCityTitle=lingnanCityTitle(res.lingnan.place);
                     pages.lingnan.nfcMatches = search.matchCardNo('31048703');
                 }
                 if (res.octopusPage) {
@@ -577,15 +635,18 @@ Page({
                         remark = isFallback ? '该卡无法判断具体卡名，\n请根据实际卡面确定' : '仅供参考';
                     }
                     const remarkExtra = '';
+                    const codes=transitCodes.decode(res,search.issuerName(res.issuer),search.transitAreas(res.cardNo));
                     pages.transit = {
+                        nfcIssuerCode:codes.issuer,nfcProvinceCode:codes.province,nfcCityCode:codes.city,
                         nfcRemark: remark,
                         nfcRemarkExtra: remarkExtra,
                         nfcRemarkIsFallback: isFallback,
                         nfcBalance: res.balance || '—',
-                        nfcAlgorithm: alg === '01' ? '国密' : (alg === '02' ? '双算法' : '国际'),
-                        nfcAlgMark: swText(res.df69) || '—',
+                        nfcAlgorithm: transitName.keyVersion(alg),
+                        nfcAlgMark: transitName.algorithmMark(res.df69) || swText(res.df69) || '—',
                         nfcECash: probe.ppse.cash,
-                        nfcFace: search.faceName(res.cardNo, probe),
+                        nfcFace: search.faceName(res.cardNo,probe) ? transitName.displayName(search.faceName(res.cardNo,probe),search.matchIinTable(res.cardNo,probe),probe,{...res,regionMismatch:codes.mismatch}) : '',
+                        nfcWithdrawn:(search.matchIinTable(res.cardNo,probe)?.iin==='31048904' || (!search.matchIinTable(res.cardNo,probe) && res.issuer==='01802410')),
                         nfcTypeTone:tone(res.cardType,'01','00'),
                         nfcInterTone:res.managementError?'':tone(res.interchangeType,'0001','0000'),
                         nfcAlgTone:tone(res.df69,'00'),
@@ -595,17 +656,35 @@ Page({
                         nfcCardNo: res.cardNo || '—',
                         nfcIssueDate: res.issueDate || '—',
                         nfcExpiryDate: res.expiryDate || '—',
+                        nfcIssueDateConflict:res.issueDateConflict||'', nfcExpiryDateConflict:res.expiryDateConflict||'',
                         nfcExpired: expired,
-                        nfcCardName: cardName.trim() || '未知',
+                        nfcCardName: transitName.displayName(cardName,search.matchIinTable(res.cardNo,probe),probe,{...res,regionMismatch:codes.mismatch}),
                         nfcMatches: matches,
                     };
                 }
+                const makers=cardMakers.resolve(res.resetInfo);
                 for(const key of Object.keys(pages)) {
                     const detail=pages[key];
+                    detail.nfcCardMaker=makers.card;
+                    detail.nfcChipMaker=makers.chip;
                     if(key!=='transit') detail.nfcMatches=detail.nfcMatches.filter(c=>!c.placeholder);
-                    detail.nfcPpse=probe.ppse.text;
-                    detail.nfcPpseBad=probe.ppse.text.endsWith('(异常)');
-                    if(probe.ppse.denied) detail.nfcRemark=[detail.nfcRemark,'银联部分请以实际为准'].filter(Boolean).join('，');
+                    const pse=new Set(res.pseDirectoryAids||[]);
+                    const selectAids=key==='transit'?['A000000632010105']:key==='cityUnion'?['A00000000386980701']:
+                        key==='lingnan'?(res.probes||[]).filter(p=>p.cat==='羊城通'&&p.present).map(p=>p.aid):(detail.nfcIsoAids||[]);
+                    const directories=[...(detail.nfcOwnDirectories||[]),...(selectAids.some(a=>pse.has(a))?['PSE']:[])];
+                    detail.nfcPpse=key==='transit'?probe.ppse.text:directories.join('、')||'无';
+                    detail.nfcPpseSegments=key==='transit'?[
+                        ...probe.ppse.segments.map(segment=>({
+                            text:segment.text,css:segment.tone==='error'?'nfc-value-expired':segment.tone==='warn'?'nfc-value-yellow':''
+                        })),
+                        ...directories.map(text=>({text,css:''}))
+                    ]:[{text:detail.nfcPpse,css:''}];
+                    const transit=key==='transit';
+                    const banks=[...new Set([...probe.ppse.unreadUnion,...probe.unidentifiedUnion])];
+                    const cash={'假':'假电子现金','无':'无电子现金','空':'空电子现金','—':'电子现金未读到'};
+                    detail.nfcExpired=!detail.nfcExpiryDateConflict && /^(19|20|21)\d{2}-\d{2}-\d{2}$/.test(detail.nfcExpiryDate||'') && detail.nfcExpiryDate<today;
+                    detail.nfcRemark=[detail.nfcRemark,transit && cash[probe.ppse.cash],...banks.map(b=>'未识别'+b),
+                        (probe.ppse.denied||banks.length)?'银联部分请以实际为准':''].filter(Boolean).join('，');
                 }
                 page._nfcApps = probe.apps.slice();
                 page._nfcPages = pages;
@@ -697,23 +776,96 @@ Page({
     },
 
     onNfcFace: function () {
-        if (!this.data.nfcFace) return;
+        const transit=this.data.nfcPage==='transit';
+        if (!(transit?this.data.nfcFace:this.data.nfcCityTitle)) return;
         const show=!this.data.nfcShowingFace;
-        this.setData({nfcShowingFace:show});
-        try { wx.setStorageSync('cardFace',show); } catch (_) {}
+        this.setData({nfcShowingFace:show},()=>this.fitNfcResult());
+        try { wx.setStorageSync(transit?'cardFace':'localCardName',show); } catch (_) {}
+    },
+    onNfcFaceNumber: function () {
+        if(this.data.nfcFaceNumberReason) {
+            wx.showModal({title:'不能切换卡号',content:this.data.nfcFaceNumberReason,showCancel:false});
+            return;
+        }
+        if (!this.data.nfcFaceNumber) return;
+        const show=!this.data.nfcShowingFaceNumber;
+        this.setData({nfcShowingFaceNumber:show},()=>this.fitNfcResult());
+        try { wx.setStorageSync(this.data.nfcPage==='mac'?'macFaceNumber':'cuFaceNumber',show); } catch (_) {}
+    },
+    onNfcDateInfo: function (e) {
+        const content=e.currentTarget.dataset.reason;
+        if(content) wx.showModal({title:'日期来源不一致',content,showCancel:false});
+    },
+    onNfcMore: function () {
+        if(this.data.nfcState!=='found' || this.data.nfcMeasuringExpanded) return;
+        this.setData({nfcShowMore:!this.data.nfcShowMore},()=>this.fitNfcResult());
     },
     onNfcSwitch: function (e) {
         this.showNfcDetail(e.currentTarget.dataset.page);
     },
-    showNfcDetail: function (key) {
+    anchorNfcResult: function () {
+        const pages=this._nfcPages;
+        const layout=this._nfcLayout;
+        if(!pages || !layout || layout.pages!==pages || this.data.nfcState!=='found' ||
+            !this.data.nfcMeasuringExpanded || this._nfcAnchorPending===layout) return;
+        this._nfcAnchorPending=layout;
+        const finish=panels=>{
+            clearTimeout(timeout);
+            if(this._nfcAnchorPending!==layout) return;
+            this._nfcAnchorPending=null;
+            if(this._nfcPages!==pages || this._nfcLayout!==layout || this.data.nfcState!=='found') return;
+            const [rect,bottom]=panels || [];
+            if(rect && bottom && Number.isFinite(rect.height) && Number.isFinite(bottom.top)) {
+                layout.height=Math.max(layout.height,rect.height);
+                layout.top=rect.top;
+                layout.bottom=bottom.top;
+            }
+            const next=layout.queue.shift();
+            if(next) return this.showNfcDetail(next);
+            this._nfcLayout=null;
+            const top=layout.top+Math.max(0,Math.floor((layout.bottom-layout.top-layout.height)/2));
+            this.showNfcDetail(layout.original,top);
+        };
+        const timeout=setTimeout(()=>finish(null),300);
+        this.measureNfcResult(finish);
+    },
+    measureNfcResult: function (finish) {
+        try {
+            const query=wx.createSelectorQuery();
+            query.select('.nfc-panel-found').boundingClientRect();
+            query.select('.nfc-result-bottom').boundingClientRect();
+            query.exec(finish);
+        } catch (_) { finish(null); }
+    },
+    fitNfcResult: function () {
+        if(this.data.nfcState!=='found' || this.data.nfcMeasuringExpanded) return;
+        const fit=(this._nfcFitEpoch || 0)+1;
+        this._nfcFitEpoch=fit;
+        const pages=this._nfcPages;
+        const current=this.data.nfcDialogScale || 1;
+        this.measureNfcResult(results=>{
+            if(this._nfcFitEpoch!==fit || pages!==this._nfcPages || this.data.nfcState!=='found') return;
+            const [rect,bottom]=results || [];
+            if(!rect || !bottom || rect.height<=0) return;
+            const scale=Math.min(1,Math.floor(Math.max(0,bottom.top-rect.top) * current / rect.height * 10000)/10000);
+            if(scale>0 && scale!==current) this.setData({nfcDialogScale:scale});
+        });
+    },
+    showNfcDetail: function (key, settledTop) {
         const pages = this._nfcPages;
         if (!pages || !pages[key]) return;
         const names = {transit:'交通部', cityUnion:'住建部', lingnan:'岭南通', octopus:'八达通'};
         const keys = Object.keys(pages);
         const display=s=>s.replace(/（/g,'(').replace(/）/g,')');
         const label = k => display(names[k] || pages[k].nfcCardName);
-        let showFace=false;
-        try { showFace=!!pages[key].nfcFace && wx.getStorageSync('cardFace')===true; } catch (_) {}
+        const first=this.data.nfcState!=='found';
+        if(first) this._nfcLayout={pages,original:key,queue:keys.filter(k=>k!==key),top:0,bottom:0,height:0};
+        let showFace=false,showFaceNumber=false;
+        const transit=key==='transit';
+        try {
+            showFace=!!(transit?pages[key].nfcFace:pages[key].nfcCityTitle) && wx.getStorageSync(transit?'cardFace':'localCardName')===true;
+            showFaceNumber=!pages[key].nfcFaceNumberReason && !!pages[key].nfcFaceNumber && wx.getStorageSync(key==='mac'?'macFaceNumber':'cuFaceNumber')===true;
+        } catch (_) {}
         for (const field of Object.keys(pages[key])) {
             if (typeof pages[key][field]==='string') pages[key][field]=display(pages[key][field]);
         }
@@ -724,12 +876,42 @@ Page({
         if(shown.has('住建部') || apps.includes('住建部')) shown.add('其他住建部');
         const extra = apps
             .filter((s,i,arr) => !shown.has(s) && arr.indexOf(s) === i).join('、');
-        this.setData(Object.assign({
-            nfcState:'found', nfcPage:key, nfcFace:'', nfcShowingFace:showFace, nfcLinks:links, nfcPrinted:false,
-            nfcOtherApps:display(extra || '') || (links.length ? '' : '无'), nfcInputNo:'', nfcChannelsUnlisted:false,
+        const detail=Object.assign({
+            nfcState:'found', nfcPage:key, nfcShowMore:!first && this.data.nfcShowMore, nfcMeasuringExpanded:first || this.data.nfcMeasuringExpanded, nfcFace:'', nfcShowingFace:showFace, nfcCityTitle:'', nfcFaceNumber:'', nfcFaceNumberReason:'', nfcShowingFaceNumber:showFaceNumber, nfcLinks:links, nfcPrinted:false, nfcNumberLabel:"卡序列号",
+            // Fields missing on the newly selected application must not inherit the last page's values or colors.
+            nfcIssuerCode:'未读到', nfcProvinceCode:'未读到', nfcCityCode:'未读到',
+            nfcAlgorithm:'—', nfcAlgMark:'—', nfcCardStatus:'—', nfcIssueDate:'—', nfcExpiryDate:'—',
+            nfcInterchangeLabel:'互通卡种', nfcInterchange:'—', nfcCardType:'—', nfcCardNo:'—', nfcBalance:'—', nfcRemark:'—',
+            nfcIssueDateConflict:'', nfcExpiryDateConflict:'', nfcExpired:false, nfcWithdrawn:false, nfcTypeTone:'', nfcInterTone:'', nfcAlgTone:'', nfcECash:'',
+            nfcRemarkExtra:'', nfcRemarkIsFallback:false,
+            nfcOtherApps:display(extra || '') || (links.length ? '' : '未读到'), nfcInputNo:'', nfcChannelsUnlisted:false,
             nfcProgress:100, nfcProgressStyle:'background: conic-gradient(#1a73e8 100%, #e8f0fe 100%)',
             nfcUsable: pages[key].nfcMatches.filter(c => !c.placeholder && !c.closed).length,
-        }, pages[key]));
+        }, pages[key]);
+        const fields=['nfcAlgorithm','nfcAlgMark','nfcCardStatus','nfcInterchange',
+            'nfcIssueDate','nfcExpiryDate','nfcCardType','nfcCardNo','nfcBalance'];
+        for (const field of fields) {
+            if(!detail[field] || detail[field]==='—') detail[field]='未读到';
+        }
+        if(!transit) {
+            detail.nfcCityCode=detail.nfcCityCode==='未读到' || !detail.nfcCityCode
+                ? regionFromCityTitle(detail.nfcCityTitle) || '未读到' : detail.nfcCityCode;
+            detail.nfcCityTitle=String(detail.nfcCityTitle||'').replace(/^\([0-9]{4}\)/,'');
+        }
+        const compactDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s)?s.replace(/-/g,''):s;
+        detail.nfcIssueCompact=compactDate(detail.nfcIssueDate);
+        detail.nfcExpiryCompact=compactDate(detail.nfcExpiryDate);
+        const missing=s=>!s || s==='—' || s==='未读到';
+        const pair=(a,b,colorA='',colorB='')=>missing(a)&&missing(b)
+            ? [{key:'first',text:'未读到',css:''}]
+            : [{key:'first',text:missing(a)?'未读到':a,css:colorA},{key:'second',text:missing(b)?'未读到':b,css:colorB}];
+        detail.nfcRegionPair=transit?pair(detail.nfcProvinceCode,detail.nfcCityCode):
+            [{key:'city',text:missing(detail.nfcCityCode)?'未读到':detail.nfcCityCode}];
+        detail.nfcAlgorithmPair=pair(detail.nfcAlgMark,detail.nfcCardStatus,detail.nfcAlgTone);
+        detail.nfcTypePair=pair(detail.nfcCardType,detail.nfcInterchange,detail.nfcTypeTone,detail.nfcInterTone);
+        if(!detail.nfcRemark || detail.nfcRemark==='—') detail.nfcRemark='无';
+        if(typeof settledTop==='number') Object.assign(detail,{nfcDialogTop:settledTop,nfcMeasuringExpanded:false,nfcDialogScale:1});
+        this.setData(detail,()=>this.data.nfcMeasuringExpanded ? this.anchorNfcResult() : this.fitNfcResult());
     },
     onNfcViewMatches: function () {
         this.openMatches(this.data.nfcMatches);
@@ -742,12 +924,13 @@ Page({
     onNfcClose: function () {
         this._nfcApps = null;
         this._nfcPages = null;
+        this._nfcLayout = null;
         this.cancelNfcTest();
         this._scan=(this._scan||0)+1;
         this._stopProgressTimer();
         nfc.stop();
         this._devMode = false;
-        this.setData({nfcState:'idle',nfcPage:'',nfcLinks:[],nfcBalance:'',nfcCardType:'',nfcReport:'',nfcTestResult:'',nfcTesting:false,devMode:false,nfcUsable:0,nfcOtherApps:'',nfcRemark:'',probeVisible:false,nfcProbe:[],nfcMatches:[],nfcInputNo:'',
+        this.setData({nfcState:'idle',nfcPage:'',nfcDialogTop:0,nfcDialogScale:1,nfcMeasuringExpanded:false,nfcShowMore:false,nfcLinks:[],nfcBalance:'',nfcCardType:'',nfcReport:'',nfcTestResult:'',nfcTesting:false,devMode:false,nfcApduCount:0,nfcUsable:0,nfcOtherApps:'',nfcRemark:'',probeVisible:false,nfcProbe:[],nfcMatches:[],nfcInputNo:'',
             nfcCardName:'',nfcUid:'',nfcCardNo:'',nfcProbeSummary:'',nfcIssueDate:'',nfcExpiryDate:''});
     },
 

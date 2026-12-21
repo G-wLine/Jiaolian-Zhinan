@@ -15,6 +15,16 @@ const cards = allCards.filter(r=>!r.status);
 const readable = allCards.filter(r=>r.status!=='未入网');
 const issuers = new Map(readable.filter(r=>/^\d{8}$/.test(r.issuer)).map(r=>[r.issuer,r]));
 function knownIssuer(code) { return issuers.has(code); }
+function issuerName(code) {return issuers.get(code)?.name||'';}
+function transitAreas(no) {
+    const d=digits(no);
+    const rows=(byIin[d.slice(0,8)]||[]).filter(r=>!r.catalogOnly && !r.status);
+    const matching=longestPrefix(rows,d.slice(8)).hits;
+    return (matching.length?matching:rows).filter(r=>r.province&&r.area).map(r=>{
+        const tail=r.area.startsWith(r.province)?r.area.slice(r.province.length).replace(/^(省|市|(?:壮族|回族|维吾尔)?自治区)/,''):'';
+        return {province:r.province,area:r.area,city:tail.match(/^.+?(?:市|自治州|地区|盟)/)?.[0]||''};
+    });
+}
 const meta = require('../data/rules.js').meta;
 const PAY_METHODS = [
     { key: 'digital', label: '数', name: '数字人民币', cls: 'tag-digital', logo: '/images/pay/pay-digital.png' },
@@ -74,16 +84,16 @@ const paymentNames = new Set(PAY_METHODS.map(p=>p.name));
 active.forEach(c=>c.other.split(/[\s、，,/|]+/).filter(Boolean).forEach(n=>paymentNames.add(n)));
 function getStats() {
     return {channels:new Set(active.map(c=>meta[c.id].app)).size, provinces:new Set(active.map(c=>c.province)).size,
-        payMethods:paymentNames.size,version:dataset.version,appVersion:'1.0.37'};
+        payMethods:paymentNames.size,version:dataset.version,appVersion:'1.0.38'};
 }
-// 身份判定阶段不接收卡号尾部。命中特征的先后次序与表头一致。
+// 特征按表头排序；号段有证据时用于消歧，证据不足不强行定名。
 const levels = [
     ['单标','双标','三标','数币','岭南通','八达通','澳门通','深圳通','住建','金融借记'],
     ['国际','国密','双算法'], ['双应用','电子钱包']
 ];
 const primary = rows => rows.find(r=>r.yellow && !r.seg) || rows.find(r=>!r.seg) || rows[0];
 const same = (rows,key) => rows.length && rows.every(r=>key(r)===key(rows[0]));
-function identity(rows,probe) {
+function identity(rows,probe,tail) {
     const main=primary(rows), root=base(main.name);
     if (probe.human || probe.bank) {
         const label=probe.human?'人社':(probe.bank==='仪征农商'?'仪征农商行':probe.bank);
@@ -111,17 +121,28 @@ function identity(rows,probe) {
         return {row:rows.find(r=>r.name===name),name};
     }
     const allowed=rows.filter(r=>!r.catalogOnly && !r.tags.includes('人社'));
+    if(main.iin==='31048312' && tail.startsWith('9000')){
+        const row=allowed.find(r=>r.seg==='9000');
+        if(row) return {row,name:row.name,segment:'9000'};
+    }
+    const supported=allowed.filter(r=>!r.seg || r.seg.split(/[/／]/).some(k=>k && tail.startsWith(k)));
     for(const group of levels) {
-        const hit=allowed.filter(r=>r.tags.some(x=>group.includes(x)) && r.tags.every(x=>marks.includes(x)));
+        const hit=supported.filter(r=>r.tags.some(x=>group.includes(x)) && r.tags.every(x=>marks.includes(x)));
         if(!hit.length) continue;
         const count=Math.max(...hit.map(r=>r.tags.length));
         const best=hit.filter(r=>r.tags.length===count);
         if(same(best,r=>r.name)) return {row:best[0],name:best[0].name};
         return {pool:best,features:best[0].tags.filter(x=>best.every(r=>r.tags.includes(x)))};
     }
-    const pool=allowed.filter(r=>!r.tags.some(t=>levels.some(g=>g.includes(t) && g.some(x=>marks.includes(x)) && !marks.includes(t))));
+    const pool=supported.filter(r=>!r.tags.some(t=>levels.some(g=>g.includes(t) && g.some(x=>marks.includes(x)) && !marks.includes(t))));
     if(same(allowed,r=>r.name) && pool.length) return {row:pool[0],name:pool[0].name};
-    return {pool,features:marks.filter(t=>['单标','双标','三标'].includes(t))};
+    const features=marks.filter(t=>['单标','双标','三标'].includes(t));
+    if (!pool.some(r=>r.seg)) {
+        // 没有明确号段时保留实读特征用于“未定”描述，不借用其他号段的名称或渠道。
+        const observed=levels.find(group=>allowed.some(r=>r.tags.some(x=>group.includes(x)) && r.tags.every(x=>marks.includes(x))));
+        if(observed) return {pool,features:observed.filter(x=>marks.includes(x) && allowed.some(r=>r.tags.includes(x) && r.tags.every(t=>marks.includes(t))))};
+    }
+    return {pool,features};
 }
 function longestPrefix(pool,tail) {
     let length=0, hits=[];
@@ -145,13 +166,13 @@ function matchIinTable(no,probe) {
     if(!rows.length) return fromIssuer();
     if(!rows.some(r=>!r.seg) && allCards.some(r=>r.iin===rows[0].iin && !rows.includes(r) && !r.seg)
         && !longestPrefix(rows,d.slice(8)).hits.length) return fromIssuer();
-    const main=primary(rows), decision=probe?identity(rows,probe):{pool:rows.filter(r=>!r.catalogOnly),features:[]};
+    const main=primary(rows), decision=probe?identity(rows,probe,d.slice(8)):{pool:rows.filter(r=>!r.catalogOnly),features:[]};
     function result(r,name,seg,unknown) {
         return Object.assign({},r,{name,matchedArea:r.area,matchedSeg:seg,isFallback:unknown,
             ids:decision.genericHuman?r.human:r.ids,extra:decision.genericHuman?r.humanExtra:r.extra});
     }
     if(decision.row) {
-        const t=result(decision.row,decision.name,'',false);
+        const t=result(decision.row,decision.name,decision.segment||'',false);
         // 河北省内其他城市也适用原表的省级人社入口，不套用保定专属入口。
         if(decision.genericHuman && String(probe.issueAreaCode||'').startsWith('13')) {
             const regional=rows.filter(x=>x.tags.includes('人社') && x.area.startsWith('河北省'));
@@ -167,7 +188,7 @@ function matchIinTable(no,probe) {
     const fallback=rows.find(r=>r.name===root)||main;
     if(!probe) return result(fallback,root,segment,false);
     const pending=decision.features.reduce((s,t)=>s+'('+t+')',root);
-    const r=rows.find(x=>x.name===pending)||fallback;
+    const r=rows.find(x=>x.name===pending && (!x.seg || x.seg.split(/[/／]/).some(k=>k && d.slice(8).startsWith(k))))||fallback;
     const match=result(r,pending+'-未定',segment,true);
     // 多个地区或卡种未消歧时，只提供所有候选共有的渠道。
     const possible=hits.length?hits:decision.pool;
@@ -307,5 +328,5 @@ function getChannelById(id) {
     return r?rowOf(r,Number(id),''):null;
 }
 module.exports={PAY_METHODS,CATEGORIES,MIN_TIERS,sortMinTiers,getMinTiers:()=>MIN_TIERS,areaDisplayByCode,
-    beginReader,knownIssuer,getStats,hasArea,filterRows,faceName,matchIinTable,matchCardNo,matchByCardNo:matchCardNo,searchChannels,getChannelById,
+    beginReader,knownIssuer,issuerName,transitAreas,getStats,hasArea,filterRows,faceName,matchIinTable,matchCardNo,matchByCardNo:matchCardNo,searchChannels,getChannelById,
     payTagsOf,categoryOf:c=>c.placeholder?'无':(meta[c.sourceId||c.id]||c).category};

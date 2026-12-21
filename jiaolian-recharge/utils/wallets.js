@@ -1,3 +1,5 @@
+const {datePair}=require('./city-union');
+
 // PAY.APPY 的 0x15 文件和 PAY.TICL 的余额分开解析，不能拿交通联合卡号推测发卡地。
 const brands = {
     '01': '羊城通',
@@ -27,10 +29,11 @@ function readLingnan(card, app, send, done) {
     function parse(response) {
         if (response && response.endsWith('9000')) {
             const data = response.slice(0, -4);
-            if (basic && data.length >= 62) {
+            if (basic && data.length >= 62 && (data.startsWith('FFFFFFFFFFFFFFFF') || /^[0-9]{16}$/.test(data.slice(16,32)))) {
                 const no = data.slice(22, 32);
                 if (/^[0-9]{10}$/.test(no) && no !== '0000000000') {
                     card.number = no;
+                    Object.assign(card,datePair(data,23,27));
                     if (data.length >= 100) card.place = data.slice(98, 100);
                     if (data.length >= 120) card.category = data.slice(116, 120);
                 }
@@ -54,6 +57,7 @@ function lingnanPage(card) {
     return {
         nfcCardName: brand ? '岭南通·' + brand : '岭南通',
         nfcCardNo: card.number || '—',
+        nfcIssueDate:card.nfcIssueDate||'—', nfcExpiryDate:card.nfcExpiryDate||'—',
         nfcCardType: code ? code + '(' + (categories[code] || '未知卡种') + ')' : '—',
         nfcBalance: card.cents == null ? '—' : '¥' + (card.cents / 100).toFixed(2),
         nfcRemark: '岭南通充值渠道同广州交联',
