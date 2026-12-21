@@ -2,22 +2,58 @@ plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
 }
+// Build inputs contain only public HTTPS endpoints and approved download hostnames.
+def updateValue = { property ->
+    groovy.json.JsonOutput.toJson(providers.gradleProperty(property).orElse(property == "jiaolianReleaseUpdateUrl" ?
+        "https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/git/raw/updates-release/release.json" : "").get())
+}
 android {
     namespace 'com.example.jiaolian'
     compileSdk 34
     defaultConfig {
-        applicationId "com.example.jiaolian"
+        applicationId "com.zhinan.jiaolian"
         minSdk 21
         targetSdk 34
-        versionCode 139
-        versionName "1.0.37"
+        versionCode 147
+        versionName "1.0.38"
+        resValue "string", "jiaolian_app_label", "交联指南"
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
     kotlinOptions { jvmTarget = '1.8' }
-    buildFeatures { viewBinding false }
+    buildTypes {
+        debug {
+            applicationIdSuffix ".test"
+            resValue "string", "jiaolian_app_label", "交联指南·测试"
+            buildConfigField "String", "UPDATE_CHANNEL", '"test"'
+            buildConfigField "String", "UPDATE_MANIFEST_URL", updateValue("jiaolianTestUpdateUrl")
+            buildConfigField "String", "UPDATE_DOWNLOAD_HOSTS", updateValue("jiaolianTestDownloadHosts")
+        }
+        release {
+            buildConfigField "String", "UPDATE_CHANNEL", '"release"'
+            buildConfigField "String", "UPDATE_MANIFEST_URL", updateValue("jiaolianReleaseUpdateUrl")
+            buildConfigField "String", "UPDATE_DOWNLOAD_HOSTS", updateValue("jiaolianReleaseDownloadHosts")
+        }
+    }
+    testOptions.unitTests.all {
+        workingDir = project.projectDir
+    }
+    buildFeatures { viewBinding false; buildConfig true }
+}
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.applicationId.set("com.example.jiaolian")
+    }
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.outputs.each { output ->
+            output.versionName.set("1.0.38-beta.7")
+            output.versionCode.set(146)
+        }
+    }
 }
 dependencies {
     implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'androidx.browser:browser:1.7.0'
     implementation 'com.google.code.gson:gson:2.10.1'
+    testImplementation 'junit:junit:4.13.2'
 }

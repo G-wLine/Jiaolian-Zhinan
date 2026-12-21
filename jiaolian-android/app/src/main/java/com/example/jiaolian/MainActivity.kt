@@ -23,6 +23,10 @@ import androidx.appcompat.app.AppCompatActivity
 class MainActivity : AppCompatActivity() {
 
     private lateinit var engine: SearchEngine
+    private val manufacturerNames by lazy {
+        runCatching { assets.open("card-manufacturers.tsv").bufferedReader(Charsets.UTF_8).use { CardManufacturers.table(it.lineSequence()) } }
+            .getOrDefault(emptyMap())
+    }
     private var nfcReader: NfcReader? = null
     private var nfcAdapter: NfcAdapter? = null
     private var nfcDialog: NfcDialog? = null
@@ -44,6 +48,133 @@ class MainActivity : AppCompatActivity() {
 
     private var currentResults: List<SearchEngine.C> = emptyList()
     @Volatile private var scanEpoch = 0L
+    @Volatile private var nfcForeground = false
+    private var idleNfcArmed = false
+    private var nfcWatcherRegistered = false
+    private val nfcWatcher = object: android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (!nfcForeground || intent.action!=NfcAdapter.ACTION_ADAPTER_STATE_CHANGED) return
+            if (nfcAdapter?.isEnabled == true) {
+                startIdleNfc()
+            } else {
+                val wasReading=scanning
+                idleNfcArmed=false
+                endScan(restoreIdle=false)
+                if(wasReading) nfcDialog?.showError("打开 NFC 后可点击重新读取","NFC 已关闭")
+            }
+        }
+    }
+    private var updateRequested = false
+    private var updateChecking = false
+    private var manualUpdateRequested = false
+    private var pendingUpdate: AppUpdate.Offer? = null
+    private var updateDialog: AlertDialog? = null
+    private val updateInstaller = UpdateInstaller(this)
+
+    @Suppress("DEPRECATION")
+    private fun installedUpdateIdentity(): AppUpdate.Installed? {
+        val modern = android.os.Build.VERSION.SDK_INT >= 28
+        val flags = if (modern) android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            else android.content.pm.PackageManager.GET_SIGNATURES
+        val info = packageManager.getPackageInfo(packageName, flags)
+        val signers = if (modern) info.signingInfo?.apkContentsSigners else info.signatures
+        val current = signers?.singleOrNull() ?: return null
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(current.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return AppUpdate.Installed(
+            BuildConfig.UPDATE_CHANNEL, packageName, androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info), digest,
+            android.os.Build.VERSION.SDK_INT, android.os.Build.SUPPORTED_ABIS.toList()
+        )
+    }
+
+    private fun checkForUpdateOnStartup() {
+        if (updateRequested || !PrivacyStore.isAgreed(this) || BuildConfig.UPDATE_MANIFEST_URL.isBlank()) return
+        updateRequested = true
+        checkForUpdate(manual = false)
+    }
+
+    private fun checkForUpdate(manual: Boolean) {
+        if (!PrivacyStore.isAgreed(this) || BuildConfig.UPDATE_MANIFEST_URL.isBlank()) return
+        if (manual) {
+            manualUpdateRequested = true
+            Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show()
+        }
+        if (updateChecking) return
+        updateChecking = true
+        val hosts = BuildConfig.UPDATE_DOWNLOAD_HOSTS.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        Thread({
+            val installed = runCatching { installedUpdateIdentity() }.getOrNull()
+            val result = installed?.let { AppUpdate.checkForNewVersion(BuildConfig.UPDATE_MANIFEST_URL, hosts, it) }
+            runOnUiThread {
+                updateChecking = false
+                val requestedByUser = manualUpdateRequested
+                manualUpdateRequested = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                val offer = result?.offer
+                if (offer != null) {
+                    pendingUpdate = offer
+                    showPendingUpdate()
+                } else if (result?.upToDate == true) {
+                    Toast.makeText(this, "当前已是最新版本", Toast.LENGTH_SHORT).show()
+                } else if (requestedByUser) {
+                    Toast.makeText(this, "未能检查更新，请稍后重试", Toast.LENGTH_LONG).show()
+                }
+            }
+        }, "JiaolianUpdateCheck").start()
+    }
+
+    private fun showPendingUpdate() {
+        val offer = pendingUpdate ?: return
+        if (!nfcForeground || isFinishing || isDestroyed || nfcDialog?.isShowing == true ||
+            updateDialog?.isShowing == true || !PrivacyStore.isAgreed(this)) return
+        pendingUpdate = null
+        val isTest = BuildConfig.UPDATE_CHANNEL == "test"
+        updateDialog = UpdatePrompt.create(this, offer, BuildConfig.VERSION_NAME, isTest,
+            onDownload = {
+                val native = offer.nativeDownload
+                if (isTest && native != null) {
+                    startCnbTransfer(offer, native)
+                } else if (!UpdatePrompt.openDownload(this, offer.download)) {
+                    pendingUpdate = offer
+                    Toast.makeText(this, "无法打开下载页，请安装可用的浏览器后重试", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { dialog -> if (updateDialog === dialog) updateDialog = null }
+        ).also { it.show() }
+    }
+
+    private fun startCnbTransfer(offer: AppUpdate.Offer, native: CnbTestUpdate.Download, forcePrompt: Boolean = false) {
+        val installed = runCatching { installedUpdateIdentity() }.getOrNull() ?: return
+        fun download(token: String, remember: Boolean, fromStorage: Boolean) {
+            UpdateTransferPrompt.show(
+                this, installed, native.versionCode, native.url, CnbTestUpdate::canRedirectTo,
+                "Bearer $token", native.sha256,
+                onAuthRejected = {
+                    if (fromStorage) CnbUpdateTokenStore.clearIfMatches(this, token)
+                },
+                onRetryAuth = {
+                    startCnbTransfer(offer, native, forcePrompt = true)
+                }
+            ) { file ->
+                val saved = fromStorage || (remember && CnbUpdateTokenStore.remember(this, token))
+                if (remember && !saved) {
+                    Toast.makeText(this, "本机未能保存授权；下次下载需要重新输入", Toast.LENGTH_LONG).show()
+                }
+                updateInstaller.review(file)
+            }
+        }
+        val saved = if (forcePrompt) null else CnbUpdateTokenStore.read(this)
+        if (saved != null) {
+            download(saved, remember = false, fromStorage = true)
+        } else {
+            CnbTestUpdate.askForToken(this, onWeb = {
+                if (!UpdatePrompt.openDownload(this, offer.download)) {
+                    Toast.makeText(this, "无法打开 CNB 下载页", Toast.LENGTH_SHORT).show()
+                }
+            }) { token, remember -> download(token, remember, fromStorage = false) }
+        }
+    }
+
     private var scanning = false
     private var scannedRows: List<SearchEngine.C>? = null
 
@@ -173,7 +304,7 @@ class MainActivity : AppCompatActivity() {
         val box = Ui.linear(this, true).apply { setPadding(Ui.rpx(36f), Ui.rpx(36f), Ui.rpx(36f), Ui.rpx(24f)) }
         scroll.addView(box, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         box.addView(Ui.text(this, "隐私政策", 40f, Ui.TEXT, true))
-        box.addView(Ui.text(this, "隐私政策版本 20261214-1", 22f, Ui.MUTED).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(8f) } })
+        box.addView(Ui.text(this, "隐私政策版本 ${PrivacyStore.CONTENT_VERSION}", 22f, Ui.MUTED).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(8f) } })
         box.addView(Ui.text(this, "欢迎使用「交联指南」。我们重视你的隐私，请在使用前了解以下说明：", 25f, Ui.TEXT2).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(20f) } })
         val privacyText = aboutContent("privacy").substringAfter("：\n")
         privacyText.split("\n").filter { it.isNotBlank() }.forEach { line ->
@@ -205,6 +336,7 @@ class MainActivity : AppCompatActivity() {
                 if (!agreeBtn.isEnabled) return@setOnClickListener
                 PrivacyStore.agree(this@MainActivity)
                 dlg.dismiss()
+                checkForUpdateOnStartup()
             }
         }
         dlg.show()
@@ -632,7 +764,7 @@ class MainActivity : AppCompatActivity() {
         hero.addView(Ui.text(this, "交联指南", 40f, Ui.TEXT, true).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(16f) } })
         hero.addView(Ui.text(this, "数据版本 ${DataStore.version} · APP版本 ${packageManager.getPackageInfo(packageName,0).versionName}", 24f, Ui.MUTED).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(12f) } })
         hero.addView(Ui.text(this, "AOSP适用，截至2026年11月 · 本地数据", 24f, Ui.MUTED).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(6f) } })
-        if (key == "privacy") hero.addView(Ui.text(this, "隐私政策版本 20261214-1", 24f, Ui.MUTED).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(6f) } })
+        if (key == "privacy") hero.addView(Ui.text(this, "隐私政策版本 ${PrivacyStore.CONTENT_VERSION}", 24f, Ui.MUTED).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(6f) } })
         aboutPageContent.addView(hero)
 
         // section-card：内容
@@ -674,6 +806,28 @@ class MainActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(16f) }
             })
         }
+        if (key == "about" && BuildConfig.UPDATE_MANIFEST_URL.isNotBlank()) {
+            card.addView(android.widget.Button(this).apply {
+                text = "检查更新"
+                setOnClickListener { checkForUpdate(manual = true) }
+            })
+        }
+        if (key == "about" && BuildConfig.UPDATE_CHANNEL == "test" && BuildConfig.UPDATE_MANIFEST_URL.isNotBlank()) {
+            if (CnbUpdateTokenStore.supported()) card.addView(android.widget.Button(this).apply {
+                text = "清除下载授权"
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity).setTitle("清除本机下载授权？")
+                        .setMessage("下次下载时需要重新输入。这不会注销 CNB 账号或吊销其他设备的令牌。")
+                        .setNegativeButton("取消", null).setPositiveButton("清除") { _, _ ->
+                            CnbUpdateTokenStore.clear(this@MainActivity)
+                            Toast.makeText(this@MainActivity, "已清除下载授权", Toast.LENGTH_SHORT).show()
+                        }.show()
+                }
+            })
+        }
+        if (key == "privacy" && BuildConfig.UPDATE_CHANNEL == "test") {
+            card.addView(Ui.text(this, "测试版补充：你主动选择在 App 内下载并输入只读令牌时，令牌只发送到 CNB 授权接口。你可以选择由 Android 加密保存在本机供后续下载使用，也可在「关于」里清除。安装由 Android 确认。", 25f, Ui.TEXT2))
+        }
         aboutPageContent.addView(card)
         if (key == "privacy" && PrivacyStore.isAgreed(this)) {
             aboutPageContent.addView(Ui.text(this, "撤销同意并退出", 26f, Ui.BLUE).apply {
@@ -684,7 +838,7 @@ class MainActivity : AppCompatActivity() {
                     AlertDialog.Builder(this@MainActivity).setTitle("撤销同意并退出？")
                         .setMessage("下次打开时需要重新阅读并同意隐私政策。")
                         .setNegativeButton("取消", null).setPositiveButton("撤销并退出") { _, _ ->
-                            PrivacyStore.revoke(this@MainActivity); finish()
+                            CnbUpdateTokenStore.clear(this@MainActivity); PrivacyStore.revoke(this@MainActivity); finish()
                         }.show()
                 }
             })
@@ -716,9 +870,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun aboutContent(key: String): String = when (key) {
         "about" -> "本APP依据《交联充值指南》表格制作，收录全国 ${DataStore.statsChannels} 条交通一卡通充值渠道，覆盖 ${DataStore.statsProvinces} 个省级行政区划。支持按行政区划、卡名、APP、号段、支付方式及起充金额快速检索，方便查找可用的充值入口。如发现信息有误或缺少新渠道，可在查询结果页或详情页点击「复制反馈」后发送给开发者。"
-        "feature" -> "「交联指南」是一款交通一卡通充值渠道信息查询工具，帮助你快速找到所在城市交通卡的可用充值入口。主要功能包括：\n1. 关键词搜索：支持按行政区划、卡名、APP名称、卡片号段（IIN）检索充值渠道；\n2. 按行政区划查找：依据民政部现行县级以上行政区划，通过省/地市/区县三级下拉联动选择行政区划，自动匹配当地可用充值渠道；\n3. 支付方式筛选：可按数字人民币、银联/云闪付、支付宝、微信及其他渠道筛选；\n4. 起充金额筛选：按表格原始起充金额值多选查找，可与行政区划、支付方式等条件叠加；\n5. 渠道分类筛选：按充值入口分为官方APP、其他APP、云闪付、云闪付小程序、支付宝、支付宝小程序、微信、微信小程序 八类，可多选；\n6. NFC 读卡：点击首页 NFC 按钮贴卡读取交通联合卡卡号与有效期，先用应用特征识别卡名，无法确定再用细分号段匹配渠道，并识别国际/双算法、单双标、双应用/电子钱包、人社卡、银行联名卡及八达通等卡种；\n7. 渠道详情与信息反馈：展示充值入口、支付方式、号段、续期情况及备注；发现信息有误可通过「复制反馈」复制信息后发送给开发者。\n本APP为纯信息查询工具，渠道信息内置在APP中，无需联网；不涉及在线充值、支付、交易，不收集用户个人信息，无需登录。"
+        "feature" -> "「交联指南」是一款交通一卡通充值渠道信息查询工具，帮助你快速找到所在城市交通卡的可用充值入口。主要功能包括：\n1. 关键词搜索：支持按行政区划、卡名、APP名称、卡片号段（IIN）检索充值渠道；\n2. 按行政区划查找：依据民政部现行县级以上行政区划，通过省/地市/区县三级下拉联动选择行政区划，自动匹配当地可用充值渠道；\n3. 支付方式筛选：可按数字人民币、银联/云闪付、支付宝、微信及其他渠道筛选；\n4. 起充金额筛选：按表格原始起充金额值多选查找，可与行政区划、支付方式等条件叠加；\n5. 渠道分类筛选：按充值入口分为官方APP、其他APP、云闪付、云闪付小程序、支付宝、支付宝小程序、微信、微信小程序 八类，可多选；\n6. NFC 读卡：点击首页 NFC 按钮贴卡读取交通联合卡卡号与有效期，先用应用特征识别卡名，无法确定再用细分号段匹配渠道，并识别国际/双算法、单双标、双应用/电子钱包、人社卡、银行联名卡及八达通等卡种；\n7. 渠道详情与信息反馈：展示充值入口、支付方式、号段、续期情况及备注；发现信息有误可通过「复制反馈」复制信息后发送给开发者。\n渠道信息内置在APP中，查询与读卡无需联网。配置更新地址后，启动时会联网检查更新；不涉及在线充值、支付、交易。"
         "notice" -> "· 未标明入口的渠道可直接贴卡唤起\n· 部分渠道可能存在无法充值或仅限部分卡片的情况\n· 表内信息仅供参考，请以各官方渠道实际信息为准\n· 数据来源：交联充值指南（数据版本 ${DataStore.version}）by 广野专线\n· 行政区划：民政部国家地名信息库 2025 年末县级以上区划代码(CC0)，另加 2026 年新增草湖市、岑岭县\n续期标记说明\n〇 续期情况见备注\n× 不可续期\n数字 可续期年数，如 5 表示续期 5 年"
-        "privacy" -> "欢迎使用「交联指南」。我们重视你的隐私，请了解以下说明：\n一、不收集个人信息\n本APP不申请位置、通讯录、相册、摄像头、麦克风等权限，不收集、不上传个人信息，无注册登录功能，不含第三方统计与广告 SDK。\n二、用户数据仅本地保存\n所有用户数据均仅保存在你的设备本地，不会上传至任何服务器。包括：\n· NFC 读卡：仅在你主动点击后调用设备能力，读取交通联合卡和其他卡应用的信息，只读取、不留存、不上传，仅在本地用于卡应用信息要素匹配；\n· 搜索历史：普通查询保存在本机，可逐条删除或清空。本版本不将读卡结果或连续 8 位及以上数字的卡号查询写入历史。旧记录可在搜索框中清空。开发者主动复制的读卡日志可能含卡片信息，请妥善保管。\n· 其他筛选与查询操作：均在本机完成。\n三、第三方应用跳转\n你点击入口并确认后，APP 会尝试打开相关应用或应用市场。微信小程序会复制口令或名称再打开微信。无法直达时可能复制名称供你搜索。\n四、渠道数据说明\n查询所需的公开渠道信息内置在APP中，无需联网，整个过程不上传用户输入或个人信息。渠道信息仅供参考，请以各官方渠道公布为准。\n五、信息采集与变更\n· 剪切板：为方便你复制APP/小程序名称前往搜索，我们会在你点击相关按钮时写入剪贴板；不会静默读取你的剪贴板内容。\n· 若采集的信息发生变更，我们将通过弹窗方式重新告知并征得你的同意。\n· 本APP仅展示公开充值渠道信息供参考，不提供在线充值、支付或交易功能。\n· 如需撤销同意，可在首页右上角菜单点击「隐私政策」进入后撤销。"
+        "privacy" -> "欢迎使用「交联指南」。我们重视你的隐私，请了解以下说明：\n一、不收集个人信息\n本APP不申请位置、通讯录、相册、摄像头、麦克风等权限，不收集、不上传个人信息，无注册登录功能，不含第三方统计与广告 SDK。\n二、用户数据仅本地保存\n所有用户数据均仅保存在你的设备本地，不会上传至任何服务器。包括：\n· NFC 读卡：仅在你主动点击后调用设备能力，读取交通联合卡和其他卡应用的信息，只读取、不留存、不上传，仅在本地用于卡应用信息要素匹配；\n· 搜索历史：普通查询保存在本机，可逐条删除或清空。本版本不将读卡结果或连续 8 位及以上数字的卡号查询写入历史。旧记录可在搜索框中清空。开发者主动复制的读卡日志可能含卡片信息，请妥善保管。\n· 其他筛选与查询操作：均在本机完成。\n三、第三方应用跳转\n你点击入口并确认后，APP 会尝试打开相关应用或应用市场。微信小程序会复制口令或名称再打开微信。无法直达时可能复制名称供你搜索。\n四、渠道数据说明\n查询所需的公开渠道信息内置在APP中，无需联网，整个过程不上传用户输入或个人信息。渠道信息仅供参考，请以各官方渠道公布为准。\n五、应用更新检查\n配置更新地址后，APP 在你同意隐私政策后启动时请求本版本所属渠道的更新清单。服务器可能收到网络请求所需的 IP 等连接信息；请求不发送卡号、读卡日志、设备标识或搜索历史。只有你主动选择下载后才会请求安装包或打开备用下载网页。网页下载由网站验证登录，APP 不访问浏览器登录信息，也不自动安装。\n六、信息采集与变更\n· 剪切板：为方便你复制APP/小程序名称前往搜索，我们会在你点击相关按钮时写入剪贴板；不会静默读取你的剪贴板内容。\n· 若采集的信息发生变更，我们将通过弹窗方式重新告知并征得你的同意。\n· 本APP仅展示公开充值渠道信息供参考，不提供在线充值、支付或交易功能。\n· 如需撤销同意，可在首页右上角菜单点击「隐私政策」进入后撤销。"
         "thanks" -> {
             val arr = pagesContent?.getAsJsonArray("thanks")
             (0 until (arr?.size() ?: 0)).joinToString("\n") { "· " + arr!![it].asString }
@@ -764,6 +918,7 @@ class MainActivity : AppCompatActivity() {
                 currentSession = CardSession()
                 devMode = false
                 applyBarColors(currentPage == 0)
+                showPendingUpdate()
             },
             onSwitch = ::renderCardPage
         )
@@ -779,28 +934,63 @@ class MainActivity : AppCompatActivity() {
             CardPage.CITY_UNION -> {
                 val card = currentSession.cityUnion ?: return
                 detailMatches = card.channelIin?.let { engine.matchCardNo(it) }.orEmpty()
+                val dual=CardSignals.hasTransitApp(currentSession)
+                val printed=CuFaceNumber.shanghaiDebitFace(card.cityCode,card.faceNumber,
+                    !dual && card.cityCode=="2000" && CardSignals.shanghaiDebitOnly(currentSession))
+                val numbers=card.numberUi(dual,printed)
                 showDetail(NfcDialog.FoundInfo(
-                    page = page, cardName = card.name, cardNo = card.number,
+                    page = page, cardName = card.name, cardNo=numbers.serial, cityTitle=card.cityTitle,
+                    transitCodes=listOf(card.issuerDisplay,"",card.regionDisplay),
+                    faceNumber=numbers.face,faceNumberReason=numbers.reason,
+                    ownDirectories=(if(card.hasMfDirectory) listOf("MF") else emptyList()) +
+                        (if(CityUnionInfo.AID in currentSession.pseAids) listOf("PSE") else emptyList()),
                     cardType = card.typeText, balance = card.balanceText, remark = card.remark, printed=card.printed,
-                    channelsUnlisted = card.channelsUnlisted
+                    issueDate=card.issueDate, expiryDate=card.expiryDate, cardStatus=card.cardStatus,
+                    interchange=card.interchangeId,algorithm=card.keyVersion,df69=card.algorithmMark,
+                    issueDateConflict=card.issueDateConflict,expiryDateConflict=card.expiryDateConflict,
+                    channelsUnlisted = card.channelsUnlisted,
+                    numberLabel = "卡序列号"
                 ))
             }
             CardPage.LINGNAN -> {
                 val card = currentSession.lingnan ?: return
                 detailMatches = engine.matchCardNo("31048703")
                 showDetail(NfcDialog.FoundInfo(
-                    page = page, cardName = card.name, cardType = card.typeText,
-                    cardNo = card.number, balance = card.balanceText, printed=card.number.isNotBlank(), remark = "岭南通充值渠道同广州交联"
+                    page = page, cardName = card.name, cardType = card.typeText, cityTitle=lingnanCityTitle(card.place),
+                    transitCodes=listOf("","",regionFromCityTitle(lingnanCityTitle(card.place))),
+                    ownDirectories=if(currentSession.pseAids.any { it in setOf("5041592E41505059","5041592E5449434C") } &&
+                        currentSession.apduLogs.any { row -> row.startsWith("APDU|羊城通|") && row.contains("|9000|") &&
+                            currentSession.pseAids.any { row.contains("00A4040008"+it) } }) listOf("PSE") else emptyList(),
+                    cardNo = card.number, balance = card.balanceText, printed=card.number.isNotBlank(), remark = "岭南通充值渠道同广州交联",
+                    issueDate=card.issueDate,expiryDate=card.expiryDate
                 ))
             }
             else -> {
                 val card=currentSession.local.firstOrNull { it.id==page.id } ?: return
                 detailMatches=card.iin?.let { engine.matchCardNo(it) }.orEmpty()
-                showDetail(NfcDialog.FoundInfo(page=page,cardName=card.name,cardNo=card.number,
-                    printed=card.printed,cardType=card.type,balance=card.balance,remark=card.note))
+                val hasTransit=CardSignals.hasTransitApp(currentSession)
+                val numbers=when {
+                    card.id=="mac" -> macauNumberUi(card.number,hasTransit)
+                    card.walletSerial.isNotEmpty() -> MacauNumberUi(card.walletSerial,
+                        if(!hasTransit && card.printed) card.number else "",when {
+                            hasTransit -> "有交通部应用的卡，不显示地方钱包卡面卡号。"
+                            !card.printed -> "本次未读到可核对的卡面号码，保留钱包序列号。"
+                            else -> ""
+                        })
+                    else -> null
+                }
+                showDetail(NfcDialog.FoundInfo(page=page,cardName=card.name,cardNo=numbers?.serial ?: card.number,cityTitle=card.cityTitle,
+                    transitCodes=card.issuingCodes.ifEmpty { listOf("","",regionFromCityTitle(card.cityTitle)) },
+                    faceNumber=numbers?.face.orEmpty(),faceNumberReason=numbers?.reason.orEmpty(),
+                    ownDirectories=(if(card.hasMfDirectory) listOf("MF") else emptyList()) +
+                        (if(card.aids.any { it in currentSession.pseAids }) listOf("PSE") else emptyList()),
+                    printed=card.printed,cardType=card.type,balance=card.balance,remark=card.note,
+                    issueDate=card.issueDate,expiryDate=card.expiryDate))
             }
         }
     }
+
+    private var measuringCards: MutableList<NfcDialog.FoundInfo>?=null
 
     private fun showDetail(info: NfcDialog.FoundInfo) {
         val pages = listOfNotNull(
@@ -816,14 +1006,37 @@ class MainActivity : AppCompatActivity() {
             (it=="其他住建部" && ("住建部" in labels || "住建部" in apps)) }.joinToString("、")
         val directory=CardSignals.directory(currentSession)
         if(info.page!=CardPage.TRANSIT) detailMatches=detailMatches.filterNot { it.placeholder }
-        nfcDialog?.completeProgress()
-        nfcDialog?.showFound(info.copy(
-            ppse=directory.text,
-            remark=if(directory.denied) listOf(info.remark,"银联部分请以实际为准").filter { it.isNotBlank() }.joinToString("，") else info.remark,
+        val transit = info.page == CardPage.TRANSIT
+        val banks=(directory.unreadUnion+currentSession.unionBins.filterValues { it.isEmpty() }.keys).distinct()
+        val cashNote=mapOf("假" to "假电子现金","空" to "空电子现金","无" to "无电子现金","—" to "电子现金未读到")
+        val remark=(listOfNotNull(info.remark.takeIf { it.isNotBlank() },
+            cashNote[directory.cash]?.takeIf { transit }) + banks.map { "未识别"+it } +
+            listOfNotNull("银联部分请以实际为准".takeIf { directory.denied || banks.isNotEmpty() }))
+            .distinct().joinToString("，")
+        val end=info.expiryDate.replace("-","")
+        val today=java.text.SimpleDateFormat("yyyyMMdd",java.util.Locale.ROOT).format(java.util.Date())
+        val makers=CardManufacturers.resolve(currentSession.resetInfo, manufacturerNames)
+        val prepared=info.copy(
+            cardMaker=makers.card, chipMaker=makers.chip,
+            ppse=if(info.page==CardPage.TRANSIT) directory.text else info.ownDirectories.joinToString("、").ifEmpty { "无" },
+            ppseSegments=if(info.page==CardPage.TRANSIT) directory.segments +
+                (if(NfcReader.TUNION_AID in currentSession.pseAids) listOf("PSE" to "") else emptyList()) else emptyList(),
+            remark=remark, expired=info.expiryDateConflict.isBlank() && Regex("(19|20|21)[0-9]{6}").matches(end) && end<today,
             alternatives = pages - info.page, otherApps=extra,
             matchCount = detailMatches.count { !it.placeholder && !it.closed },
-            apduLog = debugLog(), devMode = devMode
-        ))
+            apduLog = if(measuringCards==null) debugLog() else info.apduLog, devMode = devMode
+        )
+        measuringCards?.let { it.add(prepared); return }
+        val dialog=nfcDialog ?: return
+        val layouts=mutableListOf<NfcDialog.FoundInfo>()
+        if(dialog.needsResultMeasure && prepared.alternatives.isNotEmpty()) {
+            val saved=detailMatches
+            measuringCards=layouts
+            try { prepared.alternatives.forEach(::renderCardPage) }
+            finally { measuringCards=null; detailMatches=saved }
+        }
+        dialog.completeProgress()
+        dialog.showFound(prepared,layouts)
     }
 
     /** 只渲染八达通页（从session取数，切换页面不改数据） */
@@ -911,47 +1124,69 @@ class MainActivity : AppCompatActivity() {
             !fb.districtArea.isNullOrBlank() -> fb.tableIin+fb.tableSeg+" 对应 "+fb.districtArea
             else -> "仅供参考"
         }
-        val eCash = CardSignals.directory(currentSession).cash
         // 过期判断
         val expired = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(expiryDate) && expiryDate < java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.ROOT).format(java.util.Date())
+        val directory=CardSignals.directory(currentSession)
+        val table=engine.matchIinTable(merged.cardNo,probe)
+        val codes=TransitCodes.decode(wd,engine.issuerName(wd?.issuer.orEmpty()),engine.transitAreas(merged.cardNo))
+        fun labels(key:String)=(probe[key] as? List<*>)?.filterIsInstance<String>().orEmpty()
+        fun decorated(base:String)=TransitName.display(base,table?.card?.tags.orEmpty(),
+            table?.isFallback==true,labels("marks"),labels("standards"),
+            if(directory.missingDirectory) "missing" else directory.tone,wd,codes.mismatch)
         val info = NfcDialog.FoundInfo(
-            face = engine.faceName(merged.cardNo,probe),
-            cardName = matches.firstOrNull()?.city ?: "未知",
-            // 同小程序：01国密/02双算法/其余(含空)都是国际
-            algorithm = when (wd?.algorithm) { "01" -> "国密"; "02" -> "双算法"; else -> "国际" },
-            df69 = swText(wd?.df69 ?: ""),
+            face = engine.faceName(merged.cardNo,probe).let { if(it.isBlank()) "" else decorated(it) },
+            cardName = decorated(matches.firstOrNull()?.city.orEmpty()),
+            withdrawn=table?.card?.iin=="31048904" || (table==null && wd?.issuer=="01802410"),
+            transitCodes=codes.rows,
+            algorithm = TransitName.keyVersion(wd?.algorithm.orEmpty()),
+            df69 = TransitName.algorithmMark(wd?.df69.orEmpty()) ?: swText(wd?.df69.orEmpty()),
             cardNo = merged.cardNo.ifBlank { "—" },
             issueDate = issueDate, expiryDate = expiryDate,
+            issueDateConflict=wd?.issueDateConflict.orEmpty(),expiryDateConflict=wd?.expiryDateConflict.orEmpty(),
             cardType = cardTypeText(wd?.cardType ?: ""),
             cardStatus = cardStatusText(wd?.cardStatus ?: ""),
             managementError=wd?.managementError==true,
             interchange = if(wd?.managementError==true) swText(wd.interchangeType) else interchangeText(wd?.interchangeType ?: ""),
-            eCash = eCash, remark = remark, expired = expired,
+            remark = remark, expired = expired,
             balance = wd?.balance ?: "—",
         )
         showDetail(info)
     }
 
-    private fun endScan() {
+    private fun startIdleNfc() {
+        if(!nfcForeground || scanning || idleNfcArmed) return
+        val adapter=nfcAdapter?.takeIf { it.isEnabled } ?: return
+        // Keep the foreground app as the NFC handler; idle discoveries are discarded.
+        idleNfcArmed=runCatching {
+            adapter.enableReaderMode(this, { _ -> }, NfcReader.IDLE_FLAGS, null)
+        }.isSuccess
+    }
+
+    private fun endScan(restoreIdle:Boolean=true) {
         scanEpoch++
         scanning = false
         cancelNfcTimeout()
-        runCatching { nfcAdapter?.disableReaderMode(this) }
+        if(restoreIdle) startIdleNfc()
     }
 
-    // 每个阶段只接收一个标签。切换技术时重开 ReaderMode，旧标签不能用于新阶段。
+    private fun readAllowed(token:Long)=nfcForeground && token==scanEpoch
+
+    // Each explicit read stage accepts one tag. Replace ReaderMode without disabling NFC dispatch.
     private fun armReader(
         adapter: NfcAdapter, flags: Int, timeoutMs: Long,
         onTimeout: () -> Unit, onTag: (Tag, Long) -> Unit
     ): Boolean {
+        if(!nfcForeground) return false
         val token = scanEpoch
         val claimed = java.util.concurrent.atomic.AtomicBoolean()
         scanning = true
         try {
             adapter.enableReaderMode(this, { tag ->
-                if (token == scanEpoch && claimed.compareAndSet(false, true)) onTag(tag, token)
+                if (readAllowed(token) && claimed.compareAndSet(false, true)) onTag(tag, token)
             }, flags, null)
+            idleNfcArmed=false
         } catch (_: Exception) {
+            scanning=false
             return false
         }
         nfcTimeout = Runnable {
@@ -961,9 +1196,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun beginScan() {
-        endScan()
+        endScan(restoreIdle=false)
         nfcDialog?.readingProgress(0)
-        nfcDialog?.showScanHint("请将交通卡贴近手机背部")
+        nfcDialog?.showScanHint("请将交通卡贴近手机背部\n已贴卡请移开后重贴")
         currentSession = CardSession()
         val adapter = nfcAdapter
         if (adapter == null || !adapter.isEnabled) {
@@ -983,18 +1218,36 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!::homeView.isInitialized) return
-        if (nfcDialog?.isShowing == true) {
-            applyBarColorsDimmed()
-            if (scanning) beginScan()
-        } else applyBarColors(currentPage == 0)
+        nfcForeground=true
+        checkForUpdateOnStartup()
+        showPendingUpdate()
+        if(nfcAdapter!=null && !nfcWatcherRegistered) {
+            nfcWatcherRegistered=runCatching {
+                androidx.core.content.ContextCompat.registerReceiver(
+                    this,nfcWatcher,android.content.IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED),
+                    androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+                )
+            }.isSuccess
+        }
+        startIdleNfc()
+        if (nfcDialog?.isShowing == true) applyBarColorsDimmed() else applyBarColors(currentPage == 0)
     }
     override fun onPause() {
-        val pending = scanning
-        endScan()
-        scanning = pending
+        nfcForeground=false
+        val wasReading=scanning
+        endScan(restoreIdle=false)
+        idleNfcArmed=false
+        runCatching { nfcAdapter?.disableReaderMode(this) }
+        if(nfcWatcherRegistered) {
+            runCatching { unregisterReceiver(nfcWatcher) }
+            nfcWatcherRegistered=false
+        }
+        if(wasReading) nfcDialog?.showError("回到前台后，可点击重新读取","读卡已暂停")
         super.onPause()
     }
     override fun onDestroy() {
+        nfcForeground=false
+        updateDialog?.dismiss()
         nfcDialog?.dismiss()
         if(isFinishing) ReaderMode.exit()
         super.onDestroy()
@@ -1008,17 +1261,18 @@ class MainActivity : AppCompatActivity() {
 
     // ReaderMode 在后台线程回调。只在主线程接受当前弹窗的结果。
     private fun readTag(tag: Tag, token: Long) {
+        if(!readAllowed(token)) return
         val reader = nfcReader ?: return
         fun progress(value: Int) = runOnUiThread {
             if (scanning && token == scanEpoch) nfcDialog?.readingProgress(value)
         }
         progress(5)
         val result = runCatching {
-            val (no, logs, wallet, ssse, unionBins, lingnan, cityUnion, local, shenzhen) = reader.readTransitOnly(tag, ::progress)
+            val (no, logs, wallet, ssse, unionBins, lingnan, cityUnion, local, shenzhen, pseAids, resetInfo) = reader.readTransitOnly(tag, progress=::progress, readAllowed={readAllowed(token)})
             val transit = if (no.isNotBlank() || engine.knownIssuer(wallet?.issuer.orEmpty())) CardReadResult(cardNo=no,logs=logs,walletDetail=wallet) else null
             progress(94)
             CardSession(transit = transit, walletDetail = wallet, ssse = ssse, apduLogs = logs, unionBins = unionBins,
-                lingnan = lingnan, cityUnion = cityUnion, local=local, shenzhen=shenzhen)
+                lingnan = lingnan, cityUnion = cityUnion, local=local, shenzhen=shenzhen, pseAids=pseAids, resetInfo=resetInfo)
         }
         runOnUiThread {
             if (token != scanEpoch || nfcDialog?.isShowing != true) return@runOnUiThread
@@ -1034,11 +1288,11 @@ class MainActivity : AppCompatActivity() {
                 return@runOnUiThread
             }
 
-            endScan()
+            endScan(restoreIdle=false)
             val started = armReader(adapter, NfcReader.OCTOPUS_FLAGS, 5000L, onTimeout = {
                 finishScan(session)
             }) { fTag, fToken ->
-                val extra = runCatching { reader.readOctopusOnly(fTag) }.getOrNull()
+                val extra = runCatching { reader.readOctopusOnly(fTag) { readAllowed(fToken) } }.getOrNull()
                 runOnUiThread finish@{
                     if (fToken != scanEpoch || nfcDialog?.isShowing != true) return@finish
                     finishScan(session.copy(octopus = extra?.first, apduLogs = session.apduLogs + extra?.second.orEmpty()))

@@ -1,0 +1,39 @@
+Android:
+  api_trigger_release:
+    - name: 交联指南正式版（公司证书）
+      docker:
+        build: .cnb/android.Dockerfile
+      imports:
+        - https://cnb.cool/G-wLine/SHBJT/-/blob/main/android-release-signing.json
+      stages:
+        - name: 单元测试、正式签名和证书核对
+          script: bash .cnb/release.sh
+  web_trigger_check_apk:
+    - name: Android 测试包编译检查
+      docker:
+        build: .cnb/android.Dockerfile
+      env:
+        ORG_GRADLE_PROJECT_jiaolianTestUpdateUrl: https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/git/raw/updates-test/test.json
+      stages:
+        - name: 编译未签名测试包
+          script: |
+            set -eu
+            cd jiaolian-android
+            gradle --no-daemon -I ../.cnb/unsigned.init.gradle :app:assembleDebug
+            apk=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
+            test -n "$apk"
+            aapt dump badging "$apk" | head -n 1
+            sha256sum "$apk"
+  web_trigger_sign_test_apk:
+    - name: Android 固定签名测试包
+      docker:
+        build: .cnb/android.Dockerfile
+      env:
+        ORG_GRADLE_PROJECT_jiaolianTestUpdateUrl: https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/git/raw/updates-test/test.json
+      services:
+        - vscode
+      imports:
+        - https://cnb.cool/G-wLine/Jiaolian-Test-Signing/-/blob/main/android-test-signing.json
+      stages:
+        - name: 检查固定签名并编译测试 APK
+          script: bash .cnb/sign-test-apk.sh

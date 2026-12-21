@@ -1,0 +1,13 @@
+branch:
+  - reg: '^Android$'
+    buttons:
+      - name: 编译 Android 测试包（未签名）
+        description: 仅检查编译，不签名，不公开发布 APK
+        event: web_trigger_check_apk
+      - name: 编译并签名 Android 测试包
+        description: 在工作区生成，不公开发布
+        event: web_trigger_sign_test_apk
+        openWorkspace: true
+        permissions:
+          users:
+            - cnb.d4pWfcO0BIA

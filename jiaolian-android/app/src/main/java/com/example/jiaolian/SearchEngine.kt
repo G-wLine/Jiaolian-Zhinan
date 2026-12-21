@@ -61,6 +61,17 @@ class SearchEngine {
     private val readable=allCards.filter { it.status!="未入网" }
     private val issuers=readable.filter { Regex("[0-9]{8}").matches(it.issuer) }.associateBy { it.issuer }
     fun knownIssuer(code:String)=code in issuers
+    internal fun issuerName(code:String)=issuers[code]?.name.orEmpty()
+    internal fun transitAreas(no:String):List<TransitCodes.Area> {
+        val d=digits(no)
+        val rows=byIin[d.take(8)].orEmpty().filter { !it.catalogOnly && it.status.isEmpty() }
+        val length=rows.maxOfOrNull { r->r.seg.split('/','／').filter { it.isNotEmpty() && d.drop(8).startsWith(it) }.maxOfOrNull { it.length } ?: 0 } ?: 0
+        val candidates=if(length==0) rows else rows.filter { r->r.seg.split('/','／').any { it.length==length && d.drop(8).startsWith(it) } }
+        return candidates.filter { it.province.isNotEmpty() && it.area.isNotEmpty() }.map {
+            val tail=if(it.area.startsWith(it.province)) it.area.removePrefix(it.province).replaceFirst(Regex("^(省|市|(?:壮族|回族|维吾尔)?自治区)"),"") else ""
+            TransitCodes.Area(it.province,it.area,Regex("^.+?(?:市|自治州|地区|盟)").find(tail)?.value.orEmpty())
+        }
+    }
     private val sources=DataStore.channels.filter{it.id in meta}.associateBy { it.id }
     private val byIin=readable.groupBy { it.iin }
     private val areas=cards.flatMap { it.aliases }.map { norm(it) }.toSet()
@@ -123,13 +134,13 @@ class SearchEngine {
         val parentCity:String=""
     )
 
-    // 只使用 IIN 和读卡证据，不接收卡号尾部。
+    // 特征按表头排序；号段有证据时用于消歧，证据不足不强行定名。
     private val levels=listOf(
         setOf("单标","双标","三标","数币","岭南通","八达通","澳门通","深圳通","住建","金融借记"),
         setOf("国际","国密","双算法"),setOf("双应用","电子钱包"))
     private data class Decision(val pool:List<Card> = emptyList(), val features:List<String> = emptyList(),
                                 val resolved:IinMatch? = null)
-    private fun identity(rows:List<Card>, main:Card, probe:Map<String,Any?>):Decision {
+    private fun identity(rows:List<Card>, main:Card, probe:Map<String,Any?>, tail:String):Decision {
         val root=base(main.name)
         val human=probe["human"]==true
         val bank=probe["bank"] as? String ?: ""
@@ -170,15 +181,26 @@ class SearchEngine {
             return Decision(resolved=IinMatch(row))
         }
         val allowed=rows.filterNot{it.catalogOnly || "人社" in it.tags}
+        if(main.iin=="31048312" && tail.startsWith("9000")){
+            allowed.firstOrNull { it.seg=="9000" }?.let { return Decision(resolved=IinMatch(it,matchedSeg="9000")) }
+        }
+        val supported=allowed.filter { r->r.seg.isEmpty() || r.seg.split('/','／').any { k->k.isNotEmpty() && tail.startsWith(k) } }
         for(group in levels){
-            val hit=allowed.filter{r-> r.tags.any{it in group} && r.tags.all{it in marks}}
+            val hit=supported.filter{r-> r.tags.any{it in group} && r.tags.all{it in marks}}
             val count=hit.maxOfOrNull{it.tags.size} ?: continue
             val best=hit.filter{it.tags.size==count}
             if(best.all{it.name==best.first().name}) return Decision(resolved=IinMatch(best.first()))
             return Decision(best,best.first().tags.filter{t->best.all{t in it.tags}})
         }
-        val pool=allowed.filterNot{r->r.tags.any{t->levels.any{g->t in g && g.any{it in marks} && t !in marks}}}
+        val pool=supported.filterNot{r->r.tags.any{t->levels.any{g->t in g && g.any{it in marks} && t !in marks}}}
         if(pool.isNotEmpty() && allowed.all{it.name==pool.first().name}) return Decision(resolved=IinMatch(pool.first()))
+        if(pool.none{it.seg.isNotEmpty()}) {
+            // 没有明确号段时只保留“未定”特征，不借用别的号段名称或渠道。
+            val observed=levels.firstOrNull { group->allowed.any { r->r.tags.any { it in group } && r.tags.all { it in marks } } }
+            if(observed!=null) return Decision(pool,observed.filter { mark->
+                mark in marks && allowed.any { r->mark in r.tags && r.tags.all { it in marks } }
+            })
+        }
         return Decision(pool,marks.filter{it in listOf("单标","双标","三标")})
     }
     fun matchIinTable(no:String,probe:Map<String,Any?>?=null):IinMatch? {
@@ -196,7 +218,7 @@ class SearchEngine {
         if(rows.none { it.seg.isBlank() } && allCards.any { it.iin==rows.first().iin && it.seg.isBlank() && it !in rows }
             && rows.none { it.seg.split('/','／').any { seg->seg.isNotEmpty() && d.drop(8).startsWith(seg) } }) return fromIssuer()
         val main=rows.find{it.yellow && it.seg.isEmpty()} ?: rows.find{it.seg.isEmpty()} ?: rows.first()
-        val decision=if(probe==null) Decision(rows.filterNot{it.catalogOnly}) else identity(rows,main,probe)
+        val decision=if(probe==null) Decision(rows.filterNot{it.catalogOnly}) else identity(rows,main,probe,d.drop(8))
         decision.resolved?.let{return it}
         // 手输或读卡无法唯一判定时才进入号段匹配。
         val tail=d.drop(8)
@@ -215,7 +237,7 @@ class SearchEngine {
         val fallback=rows.find{it.name==root} ?: main
         if(probe==null)return IinMatch(fallback,root,segment)
         val pending=root+decision.features.joinToString(""){"($it)"}
-        val r=rows.find{it.name==pending} ?: fallback
+        val r=rows.find{it.name==pending && (it.seg.isEmpty() || it.seg.split('/','／').any{k->k.isNotEmpty() && tail.startsWith(k)})} ?: fallback
         val possible=hits.ifEmpty{decision.pool}
         val common=possible.firstOrNull()?.let{first->(first.ids+first.extra).filter{id->
             possible.all{id in it.ids || id in it.extra}

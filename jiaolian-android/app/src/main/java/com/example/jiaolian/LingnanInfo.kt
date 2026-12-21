@@ -5,7 +5,8 @@ data class LingnanInfo(
     val number: String = "",
     val place: String = "",
     val category: String = "",
-    val cents: Long? = null
+    val cents: Long? = null,
+    val issueDate:String="", val expiryDate:String=""
 ) {
     val name get() = brands[place]?.let { "岭南通·$it" } ?: "岭南通"
     val typeText get() = if (category.isEmpty()) "—" else "$category(${categories[category] ?: "未知卡种"})"
@@ -38,10 +39,11 @@ data class LingnanInfo(
 
     // PAY.APPY 文件 15，偏移从 0 起，不含尾部状态字。保留卡面号前导零。
     fun withInfo(data: String): LingnanInfo {
-        if (data.length < 62) return this
+        if (data.length < 62 || (!data.startsWith("FFFFFFFFFFFFFFFF") && !data.part(8,16).all { it.isDigit() })) return this
         val no = data.substring(22, 32)
         if (!no.matches(Regex("[0-9]{10}")) || no == "0000000000") return this
-        return copy(number = no, place = if (data.length >= 100) data.substring(98, 100) else "",
+        val dates=walletDates(data,23,27)
+        return copy(number = no, issueDate=dates.issue, expiryDate=dates.expiry, place = if (data.length >= 100) data.substring(98, 100) else "",
             category = if (data.length >= 120) data.substring(116, 120) else "")
     }
 

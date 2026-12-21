@@ -110,8 +110,13 @@ object DataStore {
             try {
                 val bbObj = gson.fromJson(readAsset(ctx, "bank-bins.json"), JsonObject::class.java)
                 val bins = mutableMapOf<String, String>()
+                // 待核前缀保留发行方原始记录，但不作为已识别银行用于显示。
+                val unconfirmed = bbObj?.getAsJsonArray("UNCONFIRMED_BINS")?.map { it.asString }?.toSet().orEmpty()
                 bbObj?.getAsJsonObject("BANK_BINS")?.entrySet()?.forEach { (bank, arr) ->
-                    if (arr.isJsonArray) arr.asJsonArray.forEach { bin -> if (!bins.containsKey(bin.asString)) bins[bin.asString] = bank }
+                    if (arr.isJsonArray) arr.asJsonArray.forEach { bin ->
+                        val prefix = bin.asString
+                        if (!bins.containsKey(prefix)) bins[prefix] = if (prefix in unconfirmed) "" else bank
+                    }
                 }
                 bankBins = bins
             } catch (e: Exception) { bankBins = emptyMap() }
@@ -148,8 +153,10 @@ object DataStore {
         ctx.assets.open(name).bufferedReader().use { it.readText() }
 
     /** 供 SearchEngine 读取 assets（classLoader 读不到 assets 目录） */
+    internal var testAssets:((String)->String)?=null
     private var appCtx: Context? = null
     fun attachContext(ctx: Context) { appCtx = ctx.applicationContext }
     fun assetText(name: String): String = appCtx?.let { readAsset(it, name) }
+        ?: testAssets?.invoke(name)
         ?: throw IllegalStateException("DataStore 未初始化，请先 load(ctx)")
 }

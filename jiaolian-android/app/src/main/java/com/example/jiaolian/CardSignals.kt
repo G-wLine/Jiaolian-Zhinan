@@ -51,7 +51,7 @@ object CardSignals {
     internal fun firstBasic(response:String) = fields(response,"9F0C").firstOrNull()?.second.orEmpty()
 
     internal fun cityBasic(response: String) = fields(response, "9F0C")
-        .firstOrNull { CityUnionInfo.validBasic(it.second) }?.second
+        .map { it.second.take(60) }.firstOrNull { CityUnionInfo.validBasic(it) }
 
     internal fun binOf(response: String): String {
         for ((_,data) in fields(response,"9F0C")) {
@@ -85,8 +85,27 @@ object CardSignals {
             val aid=p[4].part(5,5+(p[4].part(4,5).toIntOrNull(16) ?: 0))
             aid to if(p[1]=="金融" && (p[3].uppercase() in setOf("ERR","6982","6985","6986") || p[3].length<4)) "受限" else p[3]
         }
-        return PpseInfo(response,entry?.get(3).orEmpty(),listed,status,session.hasTransit,union)
+        val cashResponse=probes.firstOrNull { it[2]=="交通部电子现金" && it[3]=="9000" }?.get(5).orEmpty()
+        return PpseInfo(response,entry?.get(3).orEmpty(),listed,status,session.hasTransit,union,cashResponse)
     }
+    internal fun hasTransitApp(session:CardSession):Boolean = session.hasTransit || session.apduLogs.any { row ->
+        val p=row.split('|',limit=6)
+        if(p.size!=6 || p[0]!="APDU" || p[3]!="9000") false
+        else {
+            val aid=when {
+                p[2].startsWith("FID") -> fidAid(p[5])
+                p[1]=="TUnion" && p[4].startsWith("00A4040008") -> p[4].part(5,13)
+                else -> ""
+            }
+            aid=="A000000632010105" || aid=="A000000632010106"
+        }
+    }
+    internal fun shanghaiDebitOnly(session:CardSession):Boolean =
+        !session.hasTransit && directory(session).shanghaiDebitOnly && session.apduLogs.none { row ->
+            val p=row.split('|',limit=6)
+            p.size==6 && p[0]=="APDU" && p[2].startsWith("FID") && p[3]=="9000" &&
+                fidAid(p[5]).startsWith("A0000006320101")
+        }
     fun classify(session: CardSession, area:String, bins:Map<String,String>): Map<String,Any?> {
         val apps = linkedSetOf<String>()
         val counted = linkedSetOf<String>()
@@ -105,7 +124,7 @@ object CardSignals {
                 when {
                     aid.startsWith("A0000006320101") -> transitFids.add(name.substringAfter("FID").substringBefore("("))
                     listOf("414D544A41564143415244","B0C4C3C5CDA8C7AEB0FC","B0C4C3C5CDA8BBFDB7D6").any{aid.startsWith(it)} -> counted.add("澳门通")
-                    else -> apps.add("其他住建部")
+                    aid.startsWith("A000000003869807") -> apps.add("其他住建部")
                 }
                 continue
             }
@@ -130,13 +149,20 @@ object CardSignals {
                 "数字人民币","苏州通","澳门通","龙城通","深圳通" -> counted.add(p[1])
             }
         }
+        if(session.local.any { it.id in setOf("xm","metro","ru","cq") } && session.cityUnion==null){
+            counted.remove("住建部")
+            apps.remove("其他住建部")
+        }
+        session.local.forEach { counted.add(it.name) }
         if (session.hasOctopus) counted.add("八达通")
         val other = linkedSetOf<String>()
         for ((aid,name) in union) if (ppse.fake(aid) && name !in selected) other.add("假$name")
         for (name in selected) other.add(labels.getValue(name))
         if("住建部" in counted) apps.remove("其他住建部")
         apps.addAll(counted)
-        apps.addAll(other)
+        val unidentifiedUnion=ppse.failedUnion + selected.filter { session.unionBins[it].isNullOrEmpty() }
+        apps.addAll(ppse.unreadUnion.filterNot { it in selected }.map { "未识别$it" })
+        apps.addAll(selected.map { if(it in unidentifiedUnion) "未识别$it" else labels.getValue(it) })
         val marks = mutableListOf(when (counted.size + (if (selected.isEmpty()) 0 else 1)) {0 -> "单标"; 1 -> "双标"; else -> "三标"})
         marks.addAll(counted)
         marks.addAll(other)
@@ -149,6 +175,8 @@ object CardSignals {
             "housing" to apps.any { it.endsWith("住建部") },"issueAreaName" to area,
             "issueAreaCode" to session.ssse?.let{it.issueAreaCode.ifBlank{it.initAreaCode}}.orEmpty(),
             "transit1001" to ("1001" in transitFids), "transit1002" to ("1002" in transitFids),
-            "issuer" to session.walletDetail?.issuer.orEmpty(),"marks" to marks,"apps" to apps.toList(),"cardType" to session.walletDetail?.cardType)
+            "issuer" to session.walletDetail?.issuer.orEmpty(),"marks" to marks,"apps" to apps.toList(),
+            "standards" to (counted.toList()+if(selected.isEmpty()) emptyList() else listOf("银联")),
+            "unidentifiedUnion" to unidentifiedUnion,"cardType" to session.walletDetail?.cardType)
     }
 }
