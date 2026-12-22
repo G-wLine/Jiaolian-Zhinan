@@ -14,8 +14,8 @@ android {
         applicationId "com.zhinan.jiaolian"
         minSdk 21
         targetSdk 34
-        versionCode 147
-        versionName "1.0.38"
+        versionCode 148
+        versionName "1.0.39"
         resValue "string", "jiaolian_app_label", "交联指南"
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }

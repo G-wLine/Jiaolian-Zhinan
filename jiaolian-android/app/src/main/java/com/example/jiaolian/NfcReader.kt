@@ -29,7 +29,7 @@ import android.os.Build
         val cardNo: String = "", val issueDate: String = "", val expiryDate: String = "",
         val algorithm: String = "", var df69: String = "", var cardType: String = "",
         val cardStatus: String = "", var interchangeType: String = "", val raw: String = "", var df69v: String = "", var balance:String = "—",
-        var managementError:Boolean=false,
+        var trips:String="", var managementError:Boolean=false,
         val issueDateConflict:String="", val expiryDateConflict:String="",
         var provinceCode:String="", var cityCode:String=""
     ) {
@@ -250,7 +250,7 @@ class NfcReader {
                 fun extra(cmd:String,step:String):String {
                     val r=runCatching { hex(exchange(isoDep,hexBytes(cmd),readAllowed)) }.getOrDefault("")
                     val status=if(r.length>=4) r.takeLast(4) else "ERR"
-                    val visible=if(cmd==INIT_PURCHASE || cmd.startsWith("00B085")) "[已隐藏]$status" else r
+                    val visible=if(step.startsWith("交通记录") || cmd==INIT_PURCHASE || cmd.startsWith("00B085")) "[已隐藏]$status" else r
                     logs.add("APDU|地方钱包|$step|$status|$cmd|$visible")
                     return r
                 }
@@ -324,6 +324,7 @@ class NfcReader {
                                     if (d.length >= 22) wd.df69 = d.substring(20,22)
                                 }
                             } catch (e: Exception) { wd.df69 = "ERR"; logs.add("APDU|TUnion|初始化消费取算法标识|ERR|8050|${e.message}") }
+                            wd.trips=runCatching { TripRecords.read(::extra) }.getOrDefault("交易记录未读到")
                             walletDetail = wd
                         }
                     } catch (e: Exception) {

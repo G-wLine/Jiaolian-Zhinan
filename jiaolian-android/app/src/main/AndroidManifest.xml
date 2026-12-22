@@ -46,11 +46,11 @@
         <package android:name="com.csii.jhsmk" />
         <package android:name="com.cvicse.zhnt" />
         <package android:name="com.czx.axbapp" />
+        <package android:name="com.digitalchina.mobile.dfhfz1" />
         <package android:name="com.efu.nfc" />
         <package android:name="com.eg.android.AlipayGphone" />
         <package android:name="com.etongbus.liuan" />
         <package android:name="com.example.meijiahui" />
-        <package android:name="com.fjby.cardnfc" />
         <package android:name="com.futurefleet.bozhou.android" />
         <package android:name="com.futurefleet.dongguantongbus.ui.dg" />
         <package android:name="com.futurefleet.pandabus.ui.ha" />

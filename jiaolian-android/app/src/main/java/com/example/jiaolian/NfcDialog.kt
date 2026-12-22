@@ -441,7 +441,7 @@ class NfcDialog(
         resultEpoch++
         resultTop=null
         resultLayoutPending=false
-        showMoreInfo=false
+        showMoreInfo=ctx.getSharedPreferences("display",Context.MODE_PRIVATE).getBoolean("readExpanded",false)
         layoutVariants=emptyList()
         shownInfo=null
         resultFrame.alpha=1f
@@ -687,7 +687,7 @@ class NfcDialog(
             if(!isTransit || code.length!=ok.length || !Regex("[0-9A-F]+").matches(code) || code==ok) return null
             return Color.parseColor(if(red==null || red==code) "#d93025" else "#DBA100")
         }
-        setPair("算法启用",info.df69,info.cardStatus,tint(info.df69,"00"))
+        setPair("算法启用",info.df69,info.cardStatus,if(!isTransit && info.df69.endsWith("(异常)")) Color.parseColor("#d93025") else tint(info.df69,"00"))
         setRow("卡种类型",info.cardType)
         setRow("互通卡种",info.interchange)
         tint(info.cardType,"01","00")?.let { fRows.getValue("卡种类型").second.setTextColor(it) }
@@ -696,10 +696,20 @@ class NfcDialog(
         if(isTransit) setPair("发卡地区",info.transitCodes.getOrNull(1).orEmpty(),info.transitCodes.getOrNull(2).orEmpty())
         else setRow("发卡地区",info.transitCodes.getOrNull(2).orEmpty())
         setRow("可用余额", info.balance)
+        if(info.trips.isNotBlank()){
+            val (balanceRow,balanceText)=fRows.getValue("可用余额")
+            balanceText.append("   记录 ›")
+            balanceText.setTextColor(Ui.BLUE)
+            balanceRow.setOnClickListener {
+                AlertDialog.Builder(ctx).setTitle("行程与交易记录")
+                    .setMessage(info.trips).setPositiveButton("关闭",null).show()
+            }
+        }
         moreButton.visibility=View.VISIBLE
         moreButton.setOnClickListener {
             if(resultTop!=null) {
                 showMoreInfo=!showMoreInfo
+            prefs.edit().putBoolean("readExpanded",showMoreInfo).apply()
                 updateMoreRows()
                 refreshLayout(resetScroll=false)
             }
@@ -789,7 +799,7 @@ class NfcDialog(
     fun showSimpleMessage(msg: String) = showError(msg)
 
     data class FoundInfo(
-        val face:String="", val ppse:String="—", val managementError:Boolean=false,
+        val trips:String="", val face:String="", val ppse:String="—", val managementError:Boolean=false,
         val cardName: String = "", val algorithm: String = "", val df69: String = "",
         val otherApps: String = "无", val cardStatus: String = "", val cardNo: String = "",
         val issueDate: String = "", val expiryDate: String = "", val interchange: String = "",

@@ -1134,7 +1134,7 @@ class MainActivity : AppCompatActivity() {
             table?.isFallback==true,labels("marks"),labels("standards"),
             if(directory.missingDirectory) "missing" else directory.tone,wd,codes.mismatch)
         val info = NfcDialog.FoundInfo(
-            face = engine.faceName(merged.cardNo,probe).let { if(it.isBlank()) "" else decorated(it) },
+            face = engine.faceName(merged.cardNo,probe),
             cardName = decorated(matches.firstOrNull()?.city.orEmpty()),
             withdrawn=table?.card?.iin=="31048904" || (table==null && wd?.issuer=="01802410"),
             transitCodes=codes.rows,
@@ -1148,7 +1148,7 @@ class MainActivity : AppCompatActivity() {
             managementError=wd?.managementError==true,
             interchange = if(wd?.managementError==true) swText(wd.interchangeType) else interchangeText(wd?.interchangeType ?: ""),
             remark = remark, expired = expired,
-            balance = wd?.balance ?: "—",
+            balance = wd?.balance ?: "—", trips=wd?.trips.orEmpty(),
         )
         showDetail(info)
     }

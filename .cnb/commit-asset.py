@@ -7,7 +7,7 @@ import urllib.request
 from urllib.parse import urlparse, urljoin
 
 file = Path(sys.argv[1])
-assert file.name == "Jiaolian-1.0.38-147.apk"
+assert file.name == "Jiaolian-1.0.39-148.apk"
 host = "https://api.cnb.cool"
 base = "/G-wLine/Jiaolian-Zhinan/-/git/commit-assets/" + os.environ["CNB_COMMIT"] + "/"
 headers = {"Authorization": "Bearer " + os.environ["CNB_TOKEN"],

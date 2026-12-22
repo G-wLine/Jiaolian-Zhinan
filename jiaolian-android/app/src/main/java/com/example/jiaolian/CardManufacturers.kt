@@ -29,6 +29,20 @@ object CardManufacturers {
             if (!codePattern.matches(code)) return "未知"
             return names[code]?.let { "$code $it" } ?: "未知"
         }
-        return Result(card = label(layout.cardOffset), chip = label(layout.chipOffset))
+        val primary = Result(card = label(layout.cardOffset), chip = label(layout.chipOffset))
+        if (hex.length != 28) return primary
+        val used = mutableSetOf<Int>()
+        if(primary.card != "未知") used.add(6)
+        if(primary.chip != "未知") used.add(2)
+        fun fallback(value:String, offsets:List<Int>):String {
+            if(value != "未知") return value
+            for(pos in offsets) {
+                if(used.any { kotlin.math.abs(it-pos)<2 }) continue
+                val found=label(pos)
+                if(found!="未知"){ used.add(pos); return found }
+            }
+            return value
+        }
+        return Result(card=fallback(primary.card,listOf(5,4,2)),chip=fallback(primary.chip,listOf(0)))
     }
 }

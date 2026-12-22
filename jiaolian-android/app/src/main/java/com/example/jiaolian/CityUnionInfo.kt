@@ -161,7 +161,7 @@ data class CityUnionInfo(
             val sh=cityCode=="2000" && rawNo.valid()
             val face = if(conflict) "" else CuFaceNumber.number(issuedCity,rawNo,issuer,issueLinked && issue.shanghai,sak)
             // 金华卡即使没有印刷号，也有独立的 16 位显示规则：保留后 12 位。
-            val display = CuFaceNumber.serial16(cityCode,face).ifEmpty {
+            val display = if(CuFaceNumber.serial(rawNo) && cityCode.isNotEmpty() && (rawNo.startsWith(cityCode) || cityCode=="3100" && rawNo.startsWith("4880"))) rawNo else CuFaceNumber.serial16(cityCode,face).ifEmpty {
                 if (isJinhua && face.isEmpty() && CuFaceNumber.serial(rawNo)) cityCode + rawNo.drop(4) else ""
             }
             val mismatchedPrefix=CuFaceNumber.city(cityCode) && CuFaceNumber.serial(rawNo) && !rawNo.startsWith(cityCode)
@@ -178,7 +178,7 @@ data class CityUnionInfo(
                 else -> "本次读到的数据未命中该城市或卡种的卡面卡号规则。"
             }
             // 上海序列号中段只是原始参考码，无独立卡种含义。
-            val kindCode=when { linked && issue.kind.valid()->issue.kind; sh->rawNo.part(4,6).takeIf { it.valid() }.orEmpty(); else->"" }
+            val kindCode=when { linked && issue.kind.length==4->issue.kind; sh->rawNo.part(4,6).takeIf { it.valid() }.orEmpty(); else->"" }
             val displayKindCode=if(isJinhua || mismatchedPrefix) inferredKind else kindCode.ifEmpty { inferredKind }
             // 苏州 02：已核对归属的 MF 卡类字节；兼容 0002 补零表示。
             val suzhouOrdinary=isSuzhou && linked && (mf.part(16,17)=="02" || issue.kind=="0002")
@@ -224,12 +224,12 @@ data class CityUnionInfo(
                 issueDate=if(issueConflict.isEmpty()) dates.issue else "未核实",
                 expiryDate=if(expiryConflict.isEmpty()) dates.expiry else "未核实",
                 issueDateConflict=issueConflict,expiryDateConflict=expiryConflict,
-                cardStatus=when(enabled) { "" -> publicMissing; "FF" -> enabled
-                    else -> enabled+(if(enabled=="00") "(未启用)" else "(已启用)") },
+                cardStatus=when(enabled) { "" -> publicMissing; "FF" -> enabled; "01" -> "01(已启用)"; "00" -> "00(未启用)"
+                    else -> enabled },
                 interchangeId=cuInterchangeText(publicInfo.part(10,12)).ifEmpty { publicMissing },
                 issuerDisplay=readIssuer,regionDisplay=shownRegion,
                 keyVersion=purchase.part(9,10).ifEmpty { detailReadStatus(init) },
-                algorithmMark=if(algorithm=="00") "00(正常)" else algorithm.ifEmpty { detailReadStatus(init) })
+                algorithmMark=TransitName.algorithmMark(algorithm) ?: detailReadStatus(init))
         }
     }
 }
