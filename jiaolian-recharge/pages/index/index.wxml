@@ -212,7 +212,7 @@
                             <text class="{{nfcIssueDateConflict ? 'nfc-value-expired' : ''}}">{{nfcIssueCompact}}</text><text class="nfc-validity-help" wx:if="{{nfcIssueDateConflict}}" catchtap="onNfcDateInfo" data-reason="{{nfcIssueDateConflict}}" aria-label="查看启用日期冲突原因">？</text><text>-</text><text class="{{nfcExpired || nfcExpiryDateConflict ? 'nfc-value-expired' : ''}}">{{nfcExpiryCompact}}</text><text class="nfc-validity-help" wx:if="{{nfcExpiryDateConflict}}" catchtap="onNfcDateInfo" data-reason="{{nfcExpiryDateConflict}}" aria-label="查看有效日期冲突原因">？</text>
                         </view>
                     </view>
-                    <view class="nfc-info-row"><text class="nfc-info-label">可用余额</text><text class="nfc-info-value">{{nfcBalance}}</text></view>
+                    <view class="nfc-info-row"><text class="nfc-info-label">可用余额</text><text class="nfc-info-value" catchtap="showTripRecords">{{nfcBalance}}<text wx:if="{{nfcTrips.length}}" style="color:#1769bf">   记录 ›</text></text></view>
                     <block wx:if="{{nfcShowMore || nfcMeasuringExpanded}}">
                         <view class="nfc-info-row"><text class="nfc-info-label">卡片制造</text><text class="nfc-info-value">{{nfcCardMaker}}</text></view>
                         <view class="nfc-info-row"><text class="nfc-info-label">芯片制造</text><text class="nfc-info-value">{{nfcChipMaker}}</text></view>
@@ -355,4 +355,11 @@
             <view class="duck-caption">烤鸭起飞！</view>
         </view>
     </view>
+</view>
+
+<view wx:if="{{tripOpen}}" class="trips-mask" catchtap="closeTripRecords">
+  <view class="trips-sheet" catchtap="showTripRecords">
+    <view class="trips-header">行程与交易记录<text catchtap="closeTripRecords">关闭</text></view>
+    <scroll-view scroll-y style="height:60vh"><view wx:for="{{nfcTrips}}" wx:key="index" class="trip-item">{{item}}</view></scroll-view>
+  </view>
 </view>

@@ -546,7 +546,7 @@ function readTransitWallet(options) {
                 }
                 if(!err && hex && prefix) hex=prefix+hex;
                 if (options.onApdu) {
-                    const hidden = apduMeta.cat === '金融' || apduHex === INIT_PURCHASE_APDU || apduHex.startsWith('00B085') || (apduMeta.cat==='PSE' && apduHex.startsWith('00B2'));
+                    const hidden = String(apduMeta.name||'').startsWith('交通记录') || apduMeta.cat === '金融' || apduHex === INIT_PURCHASE_APDU || apduHex.startsWith('00B085') || (apduMeta.cat==='PSE' && apduHex.startsWith('00B2'));
                     const visible = hidden && hex ? '[已隐藏]' + hex.slice(-4) : (hex || '');
                     try { options.onApdu(apduHex, visible, err, apduMeta); } catch (e) {}
                 }
@@ -829,6 +829,8 @@ function readTransitWallet(options) {
                                 const query = (cmd,name) => new Promise(resolve =>
                                     transceive(cmd, h=>resolve(h||''), {cat:'TUnion',name}));
                                 async function readAmounts() {
+                                    if(walletInfo) walletInfo.trips=await require('./trips').read(query).catch(()=>['交易记录未读到']);
+                                    if(settled)return;
                                     const bal = await query('805C000204','交联可用余额');
                                     const full = await query('805C050210','交联余额及透支信息');
                                     if(settled) return;
@@ -1061,7 +1063,7 @@ function readTransitWallet(options) {
                             const result = {
                                 uid: uid, resetInfo,
                                 ssse: ssse || null,
-                                lingnan, cityUnion, local, shenzhen, balance:info && info.balance,
+                                lingnan, cityUnion, local, shenzhen, balance:info && info.balance,trips:info && info.trips,
                                 octopus: false,
                                 octopusIdm: '',
                                 probes: probes,

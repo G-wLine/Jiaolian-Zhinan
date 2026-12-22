@@ -1079,3 +1079,9 @@
 .nfc-check-copy { padding: 20rpx 0 4rpx; font-size: 25rpx; color: #1558ad; }
 .nfc-apps { display:flex; flex-wrap:wrap; min-width:0; }
 .nfc-app-link { color:#1a73e8; margin-right:16rpx; padding-bottom:6rpx; word-break:normal; }
+
+.trips-mask{position:fixed;inset:0;z-index:2147483646;background:rgba(0,18,38,.52);display:flex;align-items:center;justify-content:center}
+.trips-sheet{width:88%;background:#f3f7fa;border-radius:30rpx;padding:22rpx;box-sizing:border-box}
+.trips-header{display:flex;justify-content:space-between;font-weight:600;font-size:32rpx;padding:12rpx 10rpx 24rpx}
+.trips-header text{color:#1769bf;font-size:28rpx}
+.trip-item{background:white;margin-bottom:14rpx;padding:22rpx;white-space:pre-wrap;line-height:1.65;font-size:26rpx;color:#183d66;border-radius:16rpx;overflow-wrap:anywhere}

@@ -118,10 +118,10 @@ function parse(mf, selected, file, balance, init, sak='',publicReply='') {
     const sh = cityCode==='2000' && valid(rawNo);
     // MF 05 和应用 9F0C/15 布局不同。序列号中段只作为上海原始参考码。
     const shKind = sh ? part(rawNo,4,6) : '';
-    const kind = linked && valid(issue.kind) ? issue.kind : valid(shKind) ? shKind : '';
+    const kind = linked && issue.kind.length===4 ? issue.kind : valid(shKind) ? shKind : '';
     const faceNumber=conflict?'':face.number(issuedCity,rawNo,issuer,issueLinked&&issue.sh,sak);
     // 金华卡即使没有印刷号，也有独立的 16 位显示规则：保留后 12 位。
-    const display=face.serial16(cityCode,faceNumber) ||
+    const display=face.isSerial(rawNo) && cityCode && (rawNo.startsWith(cityCode) || cityCode==='3100' && rawNo.startsWith('4880')) ? rawNo : face.serial16(cityCode,faceNumber) ||
         (isJinhua && !faceNumber && face.isSerial(rawNo) ? cityCode+rawNo.slice(4) : '');
     const mismatchedPrefix=face.validCity(cityCode)&&face.isSerial(rawNo)&&!rawNo.startsWith(cityCode);
     const number=display || (!faceNumber ? rawNo : '');
@@ -160,11 +160,11 @@ function parse(mf, selected, file, balance, init, sak='',publicReply='') {
             nfcCityTitle:cityTitle(cityCode,city), nfcIssuerCode:cuPublicIssuer(selected,file,issueLinked?mf:''),
             nfcCityCode:conflict?'未核实':issuingRegion(cityCode,city), nfcFaceNumber:faceNumber, nfcFaceNumberReason:faceReason,nfcOwnDirectories:issueLinked?['MF']:[],
             nfcCardType:displayKind, nfcBalance:shownBalance==='—'?detailReadStatus(balance):shownBalance,
-            nfcCardStatus:enabled==='FF' ? enabled : enabled ? enabled+(enabled==='00'?'(未启用)':'(已启用)') : publicMissing,
+            nfcCardStatus:enabled==='00'?'00(未启用)':enabled==='01'?'01(已启用)':enabled||publicMissing,
             nfcIssueDate:issueDateConflict?'未核实':dates.nfcIssueDate, nfcExpiryDate:expiryDateConflict?'未核实':dates.nfcExpiryDate,
             nfcIssueDateConflict:issueDateConflict, nfcExpiryDateConflict:expiryDateConflict,
             nfcInterchange:cuInterchangeText(interop)||publicMissing,
-            nfcAlgorithm:keyVersion||detailReadStatus(init), nfcAlgMark:algorithm==='00'?'00(正常)':algorithm||detailReadStatus(init),
+            nfcAlgorithm:keyVersion||detailReadStatus(init), nfcAlgMark:algorithm==='00'?'00(正常)':algorithm?algorithm+'(异常)':detailReadStatus(init),
             nfcChannelsUnlisted:tj || (isJinhua && !channelIin), nfcRemark:isJinhua ? (channelIin?'仅匹配金华市民卡充值渠道':'无渠道') : tj ? '天津住建部充值渠道与天津交联不同，暂未收录'
                 : !city ? '未识别发卡城市，暂不匹配充值渠道'
                 : channelIin ? '充值渠道参考'+city+'交联，以渠道实际支持为准' : city+'充值渠道暂未收录'}};

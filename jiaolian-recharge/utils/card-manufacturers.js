@@ -34,23 +34,18 @@ function activationInfo(event) {
 function resolve(value) {
     const hex=resetHex(value);
     const result=unknown();
-    const hits=[];
-    for(let i=0;i+4<=hex.length;i+=2) {
-        const code=hex.slice(i,i+4);
-        if(/^(00|FF|86)/.test(code) && Object.prototype.hasOwnProperty.call(names,code))
-            hits.push({i,code});
+    const size=hex.length/2, layout={8:[0,2],12:[2,4],13:[0,5],14:[2,6]}[size];
+    if(!layout)return result;
+    const used=[];
+    function pick(role,pos){
+        if(used.some(i=>Math.abs(i-pos)<2))return;
+        const code=hex.slice(pos*2,pos*2+4);
+        if(names[code] && /^(00|FF|86)/.test(code)){result[role]=code+' '+names[code];used.push(pos);}
     }
-    const format=h=>h.code+' '+names[h.code];
-    if(hits.length===1) {
-        const h=hits[0];
-        result[h.code.startsWith('86')?'card':'chip']=format(h);
-    } else if(hits.length>1) {
-        const first=hits[0],last=hits[hits.length-1];
-        // An overlapping pair could be an accidental hit across fields.
-        if(last.i>=first.i+4) {
-            result.chip=format(first);
-            result.card=format(last);
-        }
+    pick('chip',layout[0]);pick('card',layout[1]);
+    if(size===14){
+        for(const pos of [5,4,2]) if(result.card==='未知')pick('card',pos);
+        if(result.chip==='未知')pick('chip',0);
     }
     return result;
 }

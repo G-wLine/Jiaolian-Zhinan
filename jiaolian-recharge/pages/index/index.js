@@ -130,6 +130,8 @@ Page({
         aospNoRemind: false,    // 提示弹窗「不再提示」勾选状态
     },
 
+    showTripRecords(){if(this.data.nfcTrips?.length)this.setData({tripOpen:true});},
+    closeTripRecords(){this.setData({tripOpen:false});},
     onWithdrawnInfo(){ wx.showModal({title:'已退网',content:'请注意长春城联已退网',showCancel:false}); },
     onLoad: function () {
         const page = this;
@@ -641,11 +643,11 @@ Page({
                         nfcRemark: remark,
                         nfcRemarkExtra: remarkExtra,
                         nfcRemarkIsFallback: isFallback,
-                        nfcBalance: res.balance || '—',
+                        nfcTrips:res.trips||[], nfcBalance: res.balance || '—',
                         nfcAlgorithm: transitName.keyVersion(alg),
                         nfcAlgMark: transitName.algorithmMark(res.df69) || swText(res.df69) || '—',
                         nfcECash: probe.ppse.cash,
-                        nfcFace: search.faceName(res.cardNo,probe) ? transitName.displayName(search.faceName(res.cardNo,probe),search.matchIinTable(res.cardNo,probe),probe,{...res,regionMismatch:codes.mismatch}) : '',
+                        nfcFace: search.faceName(res.cardNo,probe) || '',
                         nfcWithdrawn:(search.matchIinTable(res.cardNo,probe)?.iin==='31048904' || (!search.matchIinTable(res.cardNo,probe) && res.issuer==='01802410')),
                         nfcTypeTone:tone(res.cardType,'01','00'),
                         nfcInterTone:res.managementError?'':tone(res.interchangeType,'0001','0000'),
@@ -798,6 +800,7 @@ Page({
     },
     onNfcMore: function () {
         if(this.data.nfcState!=='found' || this.data.nfcMeasuringExpanded) return;
+        try { wx.setStorageSync('readExpanded', !this.data.nfcShowMore); } catch (_) {}
         this.setData({nfcShowMore:!this.data.nfcShowMore},()=>this.fitNfcResult());
     },
     onNfcSwitch: function (e) {
@@ -877,11 +880,11 @@ Page({
         const extra = apps
             .filter((s,i,arr) => !shown.has(s) && arr.indexOf(s) === i).join('、');
         const detail=Object.assign({
-            nfcState:'found', nfcPage:key, nfcShowMore:!first && this.data.nfcShowMore, nfcMeasuringExpanded:first || this.data.nfcMeasuringExpanded, nfcFace:'', nfcShowingFace:showFace, nfcCityTitle:'', nfcFaceNumber:'', nfcFaceNumberReason:'', nfcShowingFaceNumber:showFaceNumber, nfcLinks:links, nfcPrinted:false, nfcNumberLabel:"卡序列号",
+            nfcState:'found', nfcPage:key, nfcShowMore:first ? wx.getStorageSync('readExpanded')===true : this.data.nfcShowMore, nfcMeasuringExpanded:first || this.data.nfcMeasuringExpanded, nfcFace:'', nfcShowingFace:showFace, nfcCityTitle:'', nfcFaceNumber:'', nfcFaceNumberReason:'', nfcShowingFaceNumber:showFaceNumber, nfcLinks:links, nfcPrinted:false, nfcNumberLabel:"卡序列号",
             // Fields missing on the newly selected application must not inherit the last page's values or colors.
             nfcIssuerCode:'未读到', nfcProvinceCode:'未读到', nfcCityCode:'未读到',
             nfcAlgorithm:'—', nfcAlgMark:'—', nfcCardStatus:'—', nfcIssueDate:'—', nfcExpiryDate:'—',
-            nfcInterchangeLabel:'互通卡种', nfcInterchange:'—', nfcCardType:'—', nfcCardNo:'—', nfcBalance:'—', nfcRemark:'—',
+            nfcInterchangeLabel:'互通卡种', nfcInterchange:'—', nfcCardType:'—', nfcCardNo:'—', nfcTrips:[],tripOpen:false,nfcBalance:'—', nfcRemark:'—',
             nfcIssueDateConflict:'', nfcExpiryDateConflict:'', nfcExpired:false, nfcWithdrawn:false, nfcTypeTone:'', nfcInterTone:'', nfcAlgTone:'', nfcECash:'',
             nfcRemarkExtra:'', nfcRemarkIsFallback:false,
             nfcOtherApps:display(extra || '') || (links.length ? '' : '未读到'), nfcInputNo:'', nfcChannelsUnlisted:false,
@@ -907,6 +910,7 @@ Page({
             : [{key:'first',text:missing(a)?'未读到':a,css:colorA},{key:'second',text:missing(b)?'未读到':b,css:colorB}];
         detail.nfcRegionPair=transit?pair(detail.nfcProvinceCode,detail.nfcCityCode):
             [{key:'city',text:missing(detail.nfcCityCode)?'未读到':detail.nfcCityCode}];
+        if(detail.nfcAlgMark?.endsWith('(异常)'))detail.nfcAlgTone='nfc-value-expired';
         detail.nfcAlgorithmPair=pair(detail.nfcAlgMark,detail.nfcCardStatus,detail.nfcAlgTone);
         detail.nfcTypePair=pair(detail.nfcCardType,detail.nfcInterchange,detail.nfcTypeTone,detail.nfcInterTone);
         if(!detail.nfcRemark || detail.nfcRemark==='—') detail.nfcRemark='无';
