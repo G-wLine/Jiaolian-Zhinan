@@ -2,19 +2,24 @@
   "schema": 1,
   "channel": "release",
   "packageName": "com.example.jiaolian",
-  "versionCode": 150,
+  "versionCode": 151,
   "versionName": "1.0.39",
   "minSdk": 21,
   "signerSha256": "8cae20207118b5ac0cb535c380f73f1bf5b30d094cc1235b1b1b1230e1c855e0",
-  "notes": "优化交通交易和行程明细显示，更新站点与发卡机构识别数据，调整读卡及正式版应用内更新流程。",
+  "notes": "优化交易记录和站点显示，补充电子现金及绵阳天府通次卡记录，调整制造商识别，取消自动追加的银联备注。",
   "files": {
-    "universal": "https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/releases/download/v1.0.39-150/Jiaolian-1.0.39-150.apk"
+    "universal": "https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/releases/download/v1.0.39-151/Jiaolian-1.0.39-151.apk"
   },
-  "sha256": "9f96a55fbd37a22b3e4abfa0c03fde15c1f911b027eef38085edca837eb2eb85",
+  "sha256": "ae021bde4876d45dc2a0ee511be0f1135cdd987face2f3be5a11c5a84c14b2b4",
   "history": [
     {
       "versionCode": 148,
       "notes": "新增行程与交易记录，按城市、线路和站点显示可识别的交通记录。更新地区、地方钱包和充值入口，调整卡面名称、卡序列号及制造商识别，记住更多信息的展开状态。",
+      "versionName": "1.0.39"
+    },
+    {
+      "versionCode": 150,
+      "notes": "优化交通交易和行程明细显示，更新站点与发卡机构识别数据，调整读卡及正式版应用内更新流程。",
       "versionName": "1.0.39"
     }
   ]
