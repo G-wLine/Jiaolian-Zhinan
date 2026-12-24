@@ -2,15 +2,15 @@
   "schema": 1,
   "channel": "release",
   "packageName": "com.example.jiaolian",
-  "versionCode": 153,
+  "versionCode": 154,
   "versionName": "1.0.39",
   "minSdk": 21,
   "signerSha256": "8cae20207118b5ac0cb535c380f73f1bf5b30d094cc1235b1b1b1230e1c855e0",
-  "notes": "新增交联面条站 11 项可编辑导出，可按 IIN 或城市选择卡名和交易系统，调整行程与站点匹配，并新增卡包、交易备注及长图保存分享。",
+  "notes": "- 我的卡包可保存本次读卡数据，切换卡片并单独修改卡包名称。\n- 简化读卡结果页，「显示更多信息」可直达卡片信息；成功与失败均可重新读取。\n- 统一记录与面条站字段名称，新增测试日期，支持记住多个用户 ID，厂商代码可编辑并实时显示译名。\n- 调整记录小图标位置，更新金华 BRT 终端映射与地区号段字典。\n- 面条站导出增加全文预览；确认后才复制，也可返回继续修改。",
   "files": {
-    "universal": "https://github.com/G-wLine/Jiaolian-Zhinan/releases/download/v1.0.39-153/Jiaolian-1.0.39-153.apk"
+    "universal": "https://github.com/G-wLine/Jiaolian-Zhinan/releases/download/v1.0.39-154/Jiaolian-1.0.39-154.apk"
   },
-  "sha256": "266c79a535a533fa042ff06614bb9474a85858c3c1ceccbfa08b7e148666d228",
+  "sha256": "87494595a35cdb6555e8447ca38e4376d9cd1491a5abf08cdb714264a40c79e9",
   "history": [
     {
       "versionCode": 148,
@@ -31,6 +31,11 @@
       "versionCode": 152,
       "versionName": "1.0.39",
       "notes": "优化行程和交易详情，分开显示进出站及关联的卡内明细；新增金华 BRT 自动售货机终端匹配，补充运营方标识、交易图标及本地优惠入口。新增 85 个城市或区县的本地优惠、59 条基准价资料，以及按运营系统和发卡范围列出的 74 条异地规则。"
+    },
+    {
+      "versionCode": 153,
+      "versionName": "1.0.39",
+      "notes": "新增交联面条站 11 项可编辑导出，可按 IIN 或城市选择卡名和交易系统，调整行程与站点匹配，并新增卡包、交易备注及长图保存分享。"
     }
   ]
 }
