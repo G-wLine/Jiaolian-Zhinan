@@ -2,15 +2,15 @@
   "schema": 1,
   "channel": "release",
   "packageName": "com.example.jiaolian",
-  "versionCode": 152,
+  "versionCode": 153,
   "versionName": "1.0.39",
   "minSdk": 21,
   "signerSha256": "8cae20207118b5ac0cb535c380f73f1bf5b30d094cc1235b1b1b1230e1c855e0",
-  "notes": "优化行程和交易详情，分开显示进出站及关联的卡内明细；新增金华 BRT 自动售货机终端匹配，补充运营方标识、交易图标及本地优惠入口。新增 85 个城市或区县的本地优惠、59 条基准价资料，以及按运营系统和发卡范围列出的 74 条异地规则。",
+  "notes": "新增交联面条站 11 项可编辑导出，可按 IIN 或城市选择卡名和交易系统，调整行程与站点匹配，并新增卡包、交易备注及长图保存分享。",
   "files": {
-    "universal": "https://github.com/G-wLine/Jiaolian-Zhinan/releases/download/v1.0.39-152/Jiaolian-1.0.39-152.apk"
+    "universal": "https://github.com/G-wLine/Jiaolian-Zhinan/releases/download/v1.0.39-153/Jiaolian-1.0.39-153.apk"
   },
-  "sha256": "b8624411ee2dc3a8a5ab3fdf076aaf8dd47aef78b9e210f98d406743e86938db",
+  "sha256": "266c79a535a533fa042ff06614bb9474a85858c3c1ceccbfa08b7e148666d228",
   "history": [
     {
       "versionCode": 148,
@@ -26,6 +26,11 @@
       "versionCode": 151,
       "versionName": "1.0.39",
       "notes": "优化交易记录和站点显示，补充电子现金及绵阳天府通次卡记录，调整制造商识别，取消自动追加的银联备注。"
+    },
+    {
+      "versionCode": 152,
+      "versionName": "1.0.39",
+      "notes": "优化行程和交易详情，分开显示进出站及关联的卡内明细；新增金华 BRT 自动售货机终端匹配，补充运营方标识、交易图标及本地优惠入口。新增 85 个城市或区县的本地优惠、59 条基准价资料，以及按运营系统和发卡范围列出的 74 条异地规则。"
     }
   ]
 }
