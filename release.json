@@ -2,15 +2,15 @@
   "schema": 1,
   "channel": "release",
   "packageName": "com.example.jiaolian",
-  "versionCode": 159,
+  "versionCode": 160,
   "versionName": "1.0.39",
   "minSdk": 21,
   "signerSha256": "8cae20207118b5ac0cb535c380f73f1bf5b30d094cc1235b1b1b1230e1c855e0",
-  "notes": "交联指南 1.0.39（159）\n- 更新数据版本至 v2.5.261225，同步广东充值渠道备注和更新日志。\n- 校正 APP 渠道分类及余额同步提示，其他分类与原备注不变。\n- 补充金华 BRT 六台终端的站点匹配。",
+  "notes": "- 面条站扣费情况新增苏锡常 18 个系统的江苏省内其他卡与省外卡默认值。\n- 苏州公交按线路类型区分，所有发卡组的专线默认显示基准价；常规线路仍按发卡组预填。\n- 按实扣金额辅助判断，保留人工修改和原有进出场、零元记录逻辑。",
   "files": {
-    "universal": "https://github.com/G-wLine/Jiaolian-Zhinan/releases/download/v1.0.39-159/Jiaolian-1.0.39-159.apk"
+    "universal": "https://github.com/G-wLine/Jiaolian-Zhinan/releases/download/v1.0.39-160/Jiaolian-1.0.39-160.apk"
   },
-  "sha256": "1dd1aae371cb0c80adb4871ecc82fb60ab73bc83604a239ac68c35fa149892b3",
+  "sha256": "3b5c9aed4a189124e89520827140a7eed0d4c221d15fe643d5ce4d8e315c01ad",
   "history": [
     {
       "versionCode": 148,
@@ -61,6 +61,11 @@
       "versionCode": 158,
       "versionName": "1.0.39",
       "notes": "交联指南 1.0.39（158）。\n- 「显示更多信息」与读卡结果共用字段，保留卡名、卡号切换及有效期提示。\n- 可在详情和记录中切换同一卡片已读取的不同应用；卡包按实体卡保存，保留各应用的卡片信息和记录。\n- 卡包显示已识别的应用标准，并加入交通联合、岭南通、八达通标识；没有可靠图标的标准显示名称。"
+    },
+    {
+      "versionCode": 159,
+      "versionName": "1.0.39",
+      "notes": "交联指南 1.0.39（159）\n- 更新数据版本至 v2.5.261225，同步广东充值渠道备注和更新日志。\n- 校正 APP 渠道分类及余额同步提示，其他分类与原备注不变。\n- 补充金华 BRT 六台终端的站点匹配。"
     }
   ]
 }
