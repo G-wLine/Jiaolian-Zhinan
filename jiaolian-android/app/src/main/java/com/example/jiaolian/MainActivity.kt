@@ -17,11 +17,85 @@ import android.util.TypedValue
 import android.view.*
 import android.view.ViewGroup
 import android.widget.*
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 
 /** 主 Activity —— 高保真小程序 UI + 八达通识别模块 */
 class MainActivity : AppCompatActivity() {
+    internal val tripCardBackup=TripCardBackupUi(this)
+    internal val tripExportEditsBackup=TripExportEditsBackupUi(this)
 
+    private var pendingTripScreenshot:java.io.File?=null
+    private val tripScreenshotDestination=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val file=pendingTripScreenshot
+        pendingTripScreenshot=null
+        if(uri!=null && file!=null)Thread {
+            val ok=runCatching {
+                checkNotNull(contentResolver.openOutputStream(uri)).use { out->file.inputStream().use { it.copyTo(out) } }
+            }.isSuccess
+            runOnUiThread { Toast.makeText(this,if(ok)"长图已保存" else "保存长图失败",Toast.LENGTH_SHORT).show() }
+        }.start()
+    }
+    internal fun saveTripScreenshotDocument(file:java.io.File) {
+        pendingTripScreenshot=file
+        runCatching { tripScreenshotDestination.launch(file.name) }.onFailure {
+            pendingTripScreenshot=null
+            Toast.makeText(this,"无法打开长图保存窗口",Toast.LENGTH_SHORT).show()
+        }
+    }
+    private fun pendingTripCsv()=java.io.File(cacheDir,"trip-export-pending-v2.json")
+    private var tripCsvInFlight=false
+    private var onTripCsvQueueChanged:(()->Unit)?=null
+    private val tripCsvDestination=registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        val pending=pendingTripCsv()
+        val notify=onTripCsvQueueChanged
+        onTripCsvQueueChanged=null
+        val drafts=if(uri==null)emptyList() else runCatching {
+            TripExportBatch.decode(pending.readText(Charsets.UTF_8))
+        }.getOrDefault(emptyList())
+        pending.delete()
+        if(uri==null)tripCsvInFlight=false
+        else if(TripExportBatch.canExport(drafts))Thread {
+            val text="\uFEFF"+TripExportBatch.csv(drafts)
+            val ok=runCatching {
+                checkNotNull(contentResolver.openOutputStream(uri,"wt")).use { it.write(text.toByteArray(Charsets.UTF_8)) }
+            }.isSuccess
+            runOnUiThread {
+                tripCsvInFlight=false
+                val storage=getSharedPreferences("trip_export_local_v1",Context.MODE_PRIVATE)
+                val message=when {
+                    !ok -> "CSV 保存失败，可从暂存列表重试"
+                    !TripExportBatch.removeExported(storage,drafts) -> "CSV 已导出，但未能移除暂存记录"
+                    else -> "CSV 已导出"
+                }
+                notify?.invoke()
+                Toast.makeText(this,message,Toast.LENGTH_SHORT).show()
+            }
+        }.start()
+        else {
+            tripCsvInFlight=false
+            Toast.makeText(this,"CSV 已失效，可从暂存列表重试",Toast.LENGTH_SHORT).show()
+        }
+    }
+    internal fun saveTripCsvDocument(drafts:List<TripExportBatch.Draft>,onQueueChanged:()->Unit) {
+        if(tripCsvInFlight || !TripExportBatch.canExport(drafts))return
+        val file=pendingTripCsv()
+        tripCsvInFlight=true
+        onTripCsvQueueChanged=onQueueChanged
+        runCatching {
+            file.writeText(TripExportBatch.encode(drafts),Charsets.UTF_8)
+            val stamp=java.text.SimpleDateFormat("yyyyMMdd-HHmmss",java.util.Locale.ROOT).format(java.util.Date())
+            tripCsvDestination.launch("交联面条站-$stamp.csv")
+        }.onFailure {
+            file.delete()
+            tripCsvInFlight=false
+            onTripCsvQueueChanged=null
+            Toast.makeText(this,"无法打开 CSV 保存窗口",Toast.LENGTH_SHORT).show()
+        }
+    }
     private lateinit var engine: SearchEngine
     private val manufacturerNames by lazy {
         runCatching { assets.open("card-manufacturers.tsv").bufferedReader(Charsets.UTF_8).use { CardManufacturers.table(it.lineSequence()) } }
@@ -44,6 +118,71 @@ class MainActivity : AppCompatActivity() {
     private lateinit var container: FrameLayout
     private val pageStack = java.util.ArrayDeque<Int>()   // 页面导航栈（逐级返回用）
     private var currentPage = 0
+    // Leave the launcher preview to Android when there is no in-app destination.
+    private var backPreviewPage: View? = null
+    private var backCurrentPage: View? = null
+    private var backNfcPreview: NfcDialog? = null
+    private val pageBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackStarted(backEvent: BackEventCompat) {
+            resetBackPreview()
+            val overlay = nfcDialog?.takeIf { it.isShowing }
+            if (overlay != null) backNfcPreview = overlay
+            else if (currentPage != 0) {
+                backCurrentPage = viewForPage(currentPage)
+                backPreviewPage = viewForPage(pageStack.peek() ?: 0)?.also {
+                    it.visibility = View.VISIBLE
+                    // Keep the destination behind the current page even when returning from About.
+                    backCurrentPage?.translationZ = Ui.dp(1f).toFloat()
+                }
+            }
+            handleOnBackProgressed(backEvent)
+        }
+        override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+            val progress = backEvent.progress.coerceIn(0f, 1f)
+            val edge = if (backEvent.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+            backNfcPreview?.previewBack(progress, edge)
+            backCurrentPage?.apply {
+                translationX = width * .32f * progress * edge
+                alpha = 1f - .38f * progress
+                scaleX = 1f - .06f * progress
+                scaleY = scaleX
+            }
+        }
+        override fun handleOnBackCancelled() = resetBackPreview()
+        override fun handleOnBackPressed() {
+            resetBackPreview()
+            val overlay = nfcDialog?.takeIf { it.isShowing }
+            if (overlay != null) overlay.dismiss()
+            else if (currentPage != 0) goBackOnePage()
+        }
+    }
+
+    private fun viewForPage(page: Int): View? = when (page) {
+        0 -> homeView.root
+        1 -> resultView.root
+        3 -> detailPage
+        4 -> aboutPage
+        else -> null
+    }
+
+    private fun resetBackPreview() {
+        backNfcPreview?.previewBack(0f, 1f)
+        backNfcPreview = null
+        backCurrentPage?.apply {
+            translationX = 0f
+            translationZ = 0f
+            alpha = 1f
+            scaleX = 1f
+            scaleY = 1f
+        }
+        backCurrentPage = null
+        backPreviewPage?.visibility = View.GONE
+        backPreviewPage = null
+    }
+
+    private fun refreshBackCallback() {
+        pageBackCallback.isEnabled = currentPage != 0 || nfcDialog?.isShowing == true
+    }
     private var pagesContent: com.google.gson.JsonObject? = null
 
     private var currentResults: List<SearchEngine.C> = emptyList()
@@ -132,7 +271,19 @@ class MainActivity : AppCompatActivity() {
         updateDialog = UpdatePrompt.create(this, offer, BuildConfig.VERSION_NAME, isTest,
             onDownload = {
                 val native = offer.nativeDownload
-                if (isTest && native != null) {
+                if (!isTest) {
+                    val installed = runCatching { installedUpdateIdentity() }.getOrNull()
+                    if (native == null || installed == null) {
+                        Toast.makeText(this, "无法核验更新信息，请重新检查更新", Toast.LENGTH_LONG).show()
+                    } else {
+                        UpdateTransferPrompt.show(
+                            this, installed, native.versionCode, native.url,
+                            { host -> host == native.url.host || CnbTestUpdate.canRedirectTo(host) },
+                            null, native.sha256, onAuthRejected = {}, onRetryAuth = {},
+                            onVerified = updateInstaller::review
+                        )
+                    }
+                } else if (native != null) {
                     startCnbTransfer(offer, native)
                 } else if (!UpdatePrompt.openDownload(this, offer.download)) {
                     pendingUpdate = offer
@@ -178,7 +329,14 @@ class MainActivity : AppCompatActivity() {
     private var scanning = false
     private var scannedRows: List<SearchEngine.C>? = null
 
+    override fun onSaveInstanceState(outState:Bundle) {
+        pendingTripScreenshot?.name?.let { outState.putString("pendingTripScreenshot",it) }
+        super.onSaveInstanceState(outState)
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
+        pendingTripScreenshot=savedInstanceState?.getString("pendingTripScreenshot")
+            ?.takeIf { it.startsWith("交联指南-卡内记录-") && it.endsWith(".png") && !it.contains('/') }
+            ?.let { java.io.File(java.io.File(cacheDir,"trip-screenshots"),it) }
         // 全局崩溃捕获：任何线程崩溃都显示红字错误页（点击后崩溃也能抓到）
         Thread.setDefaultUncaughtExceptionHandler { _, e ->
             android.util.Log.e("JIAOLIAN_CRASH", "崩溃", e)
@@ -264,7 +422,11 @@ class MainActivity : AppCompatActivity() {
                 val label = parts.joinToString(" ")
                 homeView.addHistory(label, opts)
             },
-            onMenu = { key -> if (key == "testMini") tryOpenOwnMini() else showAboutPage(key) },
+            onMenu = { key -> when(key) {
+                "testMini" -> tryOpenOwnMini()
+                "tripPack" -> TripDialog.show(this,TripHistory(),openPack=true)
+                else -> showAboutPage(key)
+            } },
             onNfc = { kw ->
                 // 开发者模式口令（同小程序）：978/438/114514
                 val requested = kw in setOf("978", "438", "114514")
@@ -281,7 +443,7 @@ class MainActivity : AppCompatActivity() {
                 resultView.setResults(scannedRows?.let { engine.filterRows(it, opts) } ?: engine.search(opts))
             },
             onDetail = { c -> showDetail(c) },
-            onBack = { onBackPressed() }
+            onBack = { onBackPressedDispatcher.onBackPressed() }
         )
         pages.addView(resultView.root, matchParams())
         resultView.root.visibility = View.GONE
@@ -293,6 +455,7 @@ class MainActivity : AppCompatActivity() {
         pages.addView(detailPage, matchParams())
         detailPage.visibility = View.GONE
 
+        onBackPressedDispatcher.addCallback(this, pageBackCallback)
         applyBarColors(true)
         // 首次进入弹隐私政策（同小程序 onLoad）
         if (!PrivacyStore.isAgreed(this)) showPrivacyDialog()
@@ -348,7 +511,9 @@ class MainActivity : AppCompatActivity() {
         if (fromNav && idx != currentPage) {
             pageStack.push(currentPage)
         }
+        resetBackPreview()
         currentPage = idx
+        refreshBackCallback()
         homeView.root.visibility = if (idx == 0) View.VISIBLE else View.GONE
         resultView.root.visibility = if (idx == 1) View.VISIBLE else View.GONE
         detailPage.visibility = if (idx == 3) View.VISIBLE else View.GONE
@@ -387,7 +552,7 @@ class MainActivity : AppCompatActivity() {
                 setPadding(Ui.rpx(24f), Ui.rpx(16f), Ui.rpx(24f), Ui.rpx(16f))
                 setBackgroundColor(Ui.WHITE)
                 setTag(0x7F000001, tag)
-                setOnClickListener { onBackPressed() }
+                setOnClickListener { onBackPressedDispatcher.onBackPressed() }
             }
             parent.addView(back, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
@@ -395,16 +560,13 @@ class MainActivity : AppCompatActivity() {
         (aboutPage.getChildAt(0) as? ViewGroup)?.let { addBack(it, "back_about") }
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
-        if (nfcDialog?.isShowing == true) { nfcDialog?.dismiss(); return }
+    private fun goBackOnePage() {
         if (currentPage == 1) {
             scannedRows = null
             currentResults = emptyList()
             resultView.setQuery(SearchEngine.SearchOpts(),false)
             resultView.setResults(emptyList())
         }
-        if (currentPage == 0) { super.onBackPressed(); return }
         val prev = if (pageStack.isNotEmpty()) pageStack.pop() else 0
         showPage(prev, fromNav = false)
     }
@@ -427,14 +589,15 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(Ui.rpx(16f), Ui.rpx(10f), Ui.rpx(16f), Ui.rpx(10f))
         }
-        bar.addView(Ui.text(this, "‹ 返回", 26f, Ui.BLUE).apply { setOnClickListener { onBackPressed() } })
+        bar.addView(Ui.text(this, "‹ 返回", 26f, Ui.BLUE).apply { setOnClickListener { onBackPressedDispatcher.onBackPressed() } })
         val title = Ui.text(this, c.city.ifBlank { c.province }.ifBlank { "渠道详情" }, 28f, Color.parseColor("#202124"), true).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); gravity = Gravity.CENTER
         }
         bar.addView(title)
         bar.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(Ui.rpx(80f), 1) })
         page.addView(bar)
-        val cat = engine.categoryOf(c)
+        val cat = c.category
+        val displayCat = engine.categoryOf(c)
 
         // detail-head：135°渐变卡片（省白边胶囊+城市同行、最低充值一行），对齐小程序
         val head = Ui.linear(this, true).apply {
@@ -476,7 +639,7 @@ class MainActivity : AppCompatActivity() {
         appCard.addView(fieldLabel("充值入口 / APP"))
         appCard.addView(Ui.text(this, c.app, 32f, Color.parseColor("#202124"), true))
         val catRow = Ui.linear(this, false).apply { gravity = Gravity.CENTER_VERTICAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(12f) } }
-        val catId = when (cat) {
+        val catId = when (displayCat) {
             "官方APP" -> resources.getIdentifier("logo_about", "drawable", packageName)
             "其他APP" -> resources.getIdentifier("pay_pay_other", "drawable", packageName)
             "云闪付", "云闪付小程序" -> resources.getIdentifier("pay_pay_union", "drawable", packageName)
@@ -485,7 +648,7 @@ class MainActivity : AppCompatActivity() {
             else -> 0
         }
         if (catId != 0) catRow.addView(ImageView(this).apply { setImageResource(catId); layoutParams = LinearLayout.LayoutParams(Ui.rpx(36f), Ui.rpx(36f)).apply { setMargins(0,0,Ui.rpx(10f),0) } })
-        catRow.addView(Ui.text(this, cat, 24f, Color.parseColor("#5f6368")))
+        catRow.addView(Ui.text(this, displayCat, 24f, Color.parseColor("#5f6368")))
         if (!c.placeholder) appCard.addView(catRow)
         // 跳转按钮：所有分类都能跳（APP按包名唤起，微信小程序按链接跳，支付宝/云闪付小程序唤起宿主APP）
         val (jumpLabel, jumpColor, jumpBg) = when (cat) {
@@ -872,7 +1035,7 @@ class MainActivity : AppCompatActivity() {
         "about" -> "本APP依据《交联充值指南》表格制作，收录全国 ${DataStore.statsChannels} 条交通一卡通充值渠道，覆盖 ${DataStore.statsProvinces} 个省级行政区划。支持按行政区划、卡名、APP、号段、支付方式及起充金额快速检索，方便查找可用的充值入口。如发现信息有误或缺少新渠道，可在查询结果页或详情页点击「复制反馈」后发送给开发者。"
         "feature" -> "「交联指南」是一款交通一卡通充值渠道信息查询工具，帮助你快速找到所在城市交通卡的可用充值入口。主要功能包括：\n1. 关键词搜索：支持按行政区划、卡名、APP名称、卡片号段（IIN）检索充值渠道；\n2. 按行政区划查找：依据民政部现行县级以上行政区划，通过省/地市/区县三级下拉联动选择行政区划，自动匹配当地可用充值渠道；\n3. 支付方式筛选：可按数字人民币、银联/云闪付、支付宝、微信及其他渠道筛选；\n4. 起充金额筛选：按表格原始起充金额值多选查找，可与行政区划、支付方式等条件叠加；\n5. 渠道分类筛选：按充值入口分为官方APP、其他APP、云闪付、云闪付小程序、支付宝、支付宝小程序、微信、微信小程序 八类，可多选；\n6. NFC 读卡：点击首页 NFC 按钮贴卡读取交通联合卡卡号与有效期，先用应用特征识别卡名，无法确定再用细分号段匹配渠道，并识别国际/双算法、单双标、双应用/电子钱包、人社卡、银行联名卡及八达通等卡种；\n7. 渠道详情与信息反馈：展示充值入口、支付方式、号段、续期情况及备注；发现信息有误可通过「复制反馈」复制信息后发送给开发者。\n渠道信息内置在APP中，查询与读卡无需联网。配置更新地址后，启动时会联网检查更新；不涉及在线充值、支付、交易。"
         "notice" -> "· 未标明入口的渠道可直接贴卡唤起\n· 部分渠道可能存在无法充值或仅限部分卡片的情况\n· 表内信息仅供参考，请以各官方渠道实际信息为准\n· 数据来源：交联充值指南（数据版本 ${DataStore.version}）by 广野专线\n· 行政区划：民政部国家地名信息库 2025 年末县级以上区划代码(CC0)，另加 2026 年新增草湖市、岑岭县\n续期标记说明\n〇 续期情况见备注\n× 不可续期\n数字 可续期年数，如 5 表示续期 5 年"
-        "privacy" -> "欢迎使用「交联指南」。我们重视你的隐私，请了解以下说明：\n一、不收集个人信息\n本APP不申请位置、通讯录、相册、摄像头、麦克风等权限，不收集、不上传个人信息，无注册登录功能，不含第三方统计与广告 SDK。\n二、用户数据仅本地保存\n所有用户数据均仅保存在你的设备本地，不会上传至任何服务器。包括：\n· NFC 读卡：仅在你主动点击后调用设备能力，读取交通联合卡和其他卡应用的信息，只读取、不留存、不上传，仅在本地用于卡应用信息要素匹配；\n· 搜索历史：普通查询保存在本机，可逐条删除或清空。本版本不将读卡结果或连续 8 位及以上数字的卡号查询写入历史。旧记录可在搜索框中清空。开发者主动复制的读卡日志可能含卡片信息，请妥善保管。\n· 其他筛选与查询操作：均在本机完成。\n三、第三方应用跳转\n你点击入口并确认后，APP 会尝试打开相关应用或应用市场。微信小程序会复制口令或名称再打开微信。无法直达时可能复制名称供你搜索。\n四、渠道数据说明\n查询所需的公开渠道信息内置在APP中，无需联网，整个过程不上传用户输入或个人信息。渠道信息仅供参考，请以各官方渠道公布为准。\n五、应用更新检查\n配置更新地址后，APP 在你同意隐私政策后启动时请求本版本所属渠道的更新清单。服务器可能收到网络请求所需的 IP 等连接信息；请求不发送卡号、读卡日志、设备标识或搜索历史。只有你主动选择下载后才会请求安装包或打开备用下载网页。网页下载由网站验证登录，APP 不访问浏览器登录信息，也不自动安装。\n六、信息采集与变更\n· 剪切板：为方便你复制APP/小程序名称前往搜索，我们会在你点击相关按钮时写入剪贴板；不会静默读取你的剪贴板内容。\n· 若采集的信息发生变更，我们将通过弹窗方式重新告知并征得你的同意。\n· 本APP仅展示公开充值渠道信息供参考，不提供在线充值、支付或交易功能。\n· 如需撤销同意，可在首页右上角菜单点击「隐私政策」进入后撤销。"
+        "privacy" -> "欢迎使用「交联指南」。我们重视你的隐私，请了解以下说明：\n一、不收集个人信息\n本APP不申请位置、通讯录、相册、摄像头、麦克风等权限，不收集、不上传个人信息，无注册登录功能，不含第三方统计与广告 SDK。\n二、用户数据仅本地保存\n所有用户数据均仅保存在你的设备本地，不会上传至任何服务器。包括：\n· NFC 读卡：仅在你主动点击后调用设备能力，读取交通联合卡和其他卡应用的信息，默认只读取、不保存、不上传；只有你主动添加到卡包，才会在本机保存当次读取到的卡片信息和交易记录，可在卡包中移除；\n· 搜索历史：普通查询保存在本机，可逐条删除或清空。本版本不将读卡结果或连续 8 位及以上数字的卡号查询写入历史。旧记录可在搜索框中清空。开发者主动复制的读卡日志可能含卡片信息，请妥善保管。\n· 其他筛选与查询操作：均在本机完成。\n三、第三方应用跳转\n你点击入口并确认后，APP 会尝试打开相关应用或应用市场。微信小程序会复制口令或名称再打开微信。无法直达时可能复制名称供你搜索。\n四、渠道数据说明\n查询所需的公开渠道信息内置在APP中，无需联网，整个过程不上传用户输入或个人信息。渠道信息仅供参考，请以各官方渠道公布为准。\n五、应用更新检查\n配置更新地址后，APP 在你同意隐私政策后启动时请求本版本所属渠道的更新清单。服务器可能收到网络请求所需的 IP 等连接信息；请求不发送卡号、读卡日志、设备标识或搜索历史。只有你主动选择下载后，应用才下载并校验安装包，由系统询问是否安装。正式版下载无需登录。测试版可选网页授权，应用不读取浏览器登录信息。\n六、信息采集与变更\n· 剪切板：为方便你复制APP/小程序名称前往搜索，我们会在你点击相关按钮时写入剪贴板；不会静默读取你的剪贴板内容。\n· 若采集的信息发生变更，我们将通过弹窗方式重新告知并征得你的同意。\n· 本APP仅展示公开充值渠道信息供参考，不提供在线充值、支付或交易功能。\n· 如需撤销同意，可在首页右上角菜单点击「隐私政策」进入后撤销。"
         "thanks" -> {
             val arr = pagesContent?.getAsJsonArray("thanks")
             (0 until (arr?.size() ?: 0)).joinToString("\n") { "· " + arr!![it].asString }
@@ -914,6 +1077,8 @@ class MainActivity : AppCompatActivity() {
             onDismiss = {
                 endScan()
                 nfcDialog = null
+                resetBackPreview()
+                refreshBackCallback()
                 detailMatches = emptyList()
                 currentSession = CardSession()
                 devMode = false
@@ -922,7 +1087,10 @@ class MainActivity : AppCompatActivity() {
             },
             onSwitch = ::renderCardPage
         )
-        nfcDialog!!.setOnShow { applyBarColorsDimmed() }
+        nfcDialog!!.setOnShow {
+            refreshBackCallback()
+            applyBarColorsDimmed()
+        }
         nfcDialog!!.show()
     }
     private fun cancelNfcTimeout() { nfcTimeout?.let { nfcUiHandler.removeCallbacks(it) }; nfcTimeout = null }
@@ -939,7 +1107,7 @@ class MainActivity : AppCompatActivity() {
                     !dual && card.cityCode=="2000" && CardSignals.shanghaiDebitOnly(currentSession))
                 val numbers=card.numberUi(dual,printed)
                 showDetail(NfcDialog.FoundInfo(
-                    page = page, cardName = card.name, cardNo=numbers.serial, cityTitle=card.cityTitle,
+                    page = page, trips=card.trips, cardName = card.name, cardNo=numbers.serial, cityTitle=card.cityTitle,
                     transitCodes=listOf(card.issuerDisplay,"",card.regionDisplay),
                     faceNumber=numbers.face,faceNumberReason=numbers.reason,
                     ownDirectories=(if(card.hasMfDirectory) listOf("MF") else emptyList()) +
@@ -956,7 +1124,7 @@ class MainActivity : AppCompatActivity() {
                 val card = currentSession.lingnan ?: return
                 detailMatches = engine.matchCardNo("31048703")
                 showDetail(NfcDialog.FoundInfo(
-                    page = page, cardName = card.name, cardType = card.typeText, cityTitle=lingnanCityTitle(card.place),
+                    page = page, trips=card.trips, cardName = card.name, cardType = card.typeText, cityTitle=lingnanCityTitle(card.place),
                     transitCodes=listOf("","",regionFromCityTitle(lingnanCityTitle(card.place))),
                     ownDirectories=if(currentSession.pseAids.any { it in setOf("5041592E41505059","5041592E5449434C") } &&
                         currentSession.apduLogs.any { row -> row.startsWith("APDU|羊城通|") && row.contains("|9000|") &&
@@ -984,7 +1152,7 @@ class MainActivity : AppCompatActivity() {
                     faceNumber=numbers?.face.orEmpty(),faceNumberReason=numbers?.reason.orEmpty(),
                     ownDirectories=(if(card.hasMfDirectory) listOf("MF") else emptyList()) +
                         (if(card.aids.any { it in currentSession.pseAids }) listOf("PSE") else emptyList()),
-                    printed=card.printed,cardType=card.type,balance=card.balance,remark=card.note,
+                    trips=card.trips,printed=card.printed,cardType=card.type,balance=card.balance,remark=card.note,
                     issueDate=card.issueDate,expiryDate=card.expiryDate))
             }
         }
@@ -998,7 +1166,7 @@ class MainActivity : AppCompatActivity() {
             CardPage.CITY_UNION.takeIf { currentSession.cityUnion != null },
             CardPage.LINGNAN.takeIf { currentSession.lingnan != null },
             CardPage.OCTOPUS.takeIf { currentSession.hasOctopus }
-        ) + currentSession.local.map { CardPage(it.id,it.name) }
+        ) + currentSession.local.map { CardPage(it.id,it.applicationName) }
         val labels=pages.map { it.label }.toMutableSet()
         if(currentSession.cityUnion!=null || currentSession.local.any { it.id in setOf("xm","metro","ru","cq") }) labels.add("住建部")
         val apps=appDisplayNames()
@@ -1006,22 +1174,28 @@ class MainActivity : AppCompatActivity() {
             (it=="其他住建部" && ("住建部" in labels || "住建部" in apps)) }.joinToString("、")
         val directory=CardSignals.directory(currentSession)
         if(info.page!=CardPage.TRANSIT) detailMatches=detailMatches.filterNot { it.placeholder }
-        val transit = info.page == CardPage.TRANSIT
-        val banks=(directory.unreadUnion+currentSession.unionBins.filterValues { it.isEmpty() }.keys).distinct()
-        val cashNote=mapOf("假" to "假电子现金","空" to "空电子现金","无" to "无电子现金","—" to "电子现金未读到")
-        val remark=(listOfNotNull(info.remark.takeIf { it.isNotBlank() },
-            cashNote[directory.cash]?.takeIf { transit }) + banks.map { "未识别"+it } +
-            listOfNotNull("银联部分请以实际为准".takeIf { directory.denied || banks.isNotEmpty() }))
-            .distinct().joinToString("，")
+
+        val remark=info.remark.ifBlank { "仅供参考" }
         val end=info.expiryDate.replace("-","")
         val today=java.text.SimpleDateFormat("yyyyMMdd",java.util.Locale.ROOT).format(java.util.Date())
         val makers=CardManufacturers.resolve(currentSession.resetInfo, manufacturerNames)
+        val ppseAnomaly=info.page==CardPage.TRANSIT && directory.tone in setOf("error","missing","warn")
+        val anomalies=info.problems+listOfNotNull(
+            "省代码错误".takeIf { info.provinceError },
+            "市代码错误".takeIf { info.cityError },
+            "管理信息异常".takeIf { info.managementError },
+            "PPSE异常".takeIf { ppseAnomaly })
         val prepared=info.copy(
+            exportAnomaly=anomalies.takeIf { it.isNotEmpty() }?.let {
+                TripCardAnomaly(it.sorted(),if(ppseAnomaly)CardSignals.ppseRawResponse(currentSession) else null,
+                    if(ppseAnomaly)listOf(directory.log,directory.segments.joinToString("；") { segment -> segment.first })
+                        .filter(String::isNotBlank).distinct().joinToString("\n") else null)
+            },
             cardMaker=makers.card, chipMaker=makers.chip,
             ppse=if(info.page==CardPage.TRANSIT) directory.text else info.ownDirectories.joinToString("、").ifEmpty { "无" },
             ppseSegments=if(info.page==CardPage.TRANSIT) directory.segments +
                 (if(NfcReader.TUNION_AID in currentSession.pseAids) listOf("PSE" to "") else emptyList()) else emptyList(),
-            remark=remark, expired=info.expiryDateConflict.isBlank() && Regex("(19|20|21)[0-9]{6}").matches(end) && end<today,
+            remark=remark, expired="到期日期异常" !in info.problems && Regex("(19|20|21)[0-9]{6}").matches(end) && end<today,
             alternatives = pages - info.page, otherApps=extra,
             matchCount = detailMatches.count { !it.placeholder && !it.closed },
             apduLog = if(measuringCards==null) debugLog() else info.apduLog, devMode = devMode
@@ -1128,15 +1302,20 @@ class MainActivity : AppCompatActivity() {
         val expired = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(expiryDate) && expiryDate < java.text.SimpleDateFormat("yyyy-MM-dd",java.util.Locale.ROOT).format(java.util.Date())
         val directory=CardSignals.directory(currentSession)
         val table=engine.matchIinTable(merged.cardNo,probe)
-        val codes=TransitCodes.decode(wd,engine.issuerName(wd?.issuer.orEmpty()),engine.transitAreas(merged.cardNo))
+        val codes=TransitCodes.decode(wd,engine.issuerName(wd?.issuer.orEmpty()),engine.transitAreas(merged.cardNo),engine.primaryTransitArea(merged.cardNo,table))
+        val problems=wd?.problems.orEmpty().toMutableSet()
+        if(table!=null && engine.knownIssuer(wd?.issuer.orEmpty()) && wd?.issuer!=table.card.issuer)
+            problems.add("机构代码不一致")
+
         fun labels(key:String)=(probe[key] as? List<*>)?.filterIsInstance<String>().orEmpty()
         fun decorated(base:String)=TransitName.display(base,table?.card?.tags.orEmpty(),
             table?.isFallback==true,labels("marks"),labels("standards"),
-            if(directory.missingDirectory) "missing" else directory.tone,wd,codes.mismatch)
+            if(directory.missingDirectory) "missing" else directory.tone,wd,codes.mismatch,problems)
         val info = NfcDialog.FoundInfo(
             face = engine.faceName(merged.cardNo,probe),
             cardName = decorated(matches.firstOrNull()?.city.orEmpty()),
-            withdrawn=table?.card?.iin=="31048904" || (table==null && wd?.issuer=="01802410"),
+            networkStatus=table?.card?.status.orEmpty(), networkName=table?.card?.name.orEmpty(),
+            problems=problems, provinceError=codes.provinceError, cityError=codes.cityError,
             transitCodes=codes.rows,
             algorithm = TransitName.keyVersion(wd?.algorithm.orEmpty()),
             df69 = TransitName.algorithmMark(wd?.df69.orEmpty()) ?: swText(wd?.df69.orEmpty()),
@@ -1148,7 +1327,10 @@ class MainActivity : AppCompatActivity() {
             managementError=wd?.managementError==true,
             interchange = if(wd?.managementError==true) swText(wd.interchangeType) else interchangeText(wd?.interchangeType ?: ""),
             remark = remark, expired = expired,
-            balance = wd?.balance ?: "—", trips=wd?.trips.orEmpty(),
+            balance = wd?.balance ?: "—", trips=wd?.trips,
+            tripIssuerName=engine.issuerName(wd?.issuer.orEmpty()).ifBlank {
+                table?.takeUnless { it.isFallback }?.card?.issuerShort.orEmpty()
+            },
         )
         showDetail(info)
     }
@@ -1197,6 +1379,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun beginScan() {
         endScan(restoreIdle=false)
+        detailMatches=emptyList()
         nfcDialog?.readingProgress(0)
         nfcDialog?.showScanHint("请将交通卡贴近手机背部\n已贴卡请移开后重贴")
         currentSession = CardSession()
@@ -1268,7 +1451,7 @@ class MainActivity : AppCompatActivity() {
         }
         progress(5)
         val result = runCatching {
-            val (no, logs, wallet, ssse, unionBins, lingnan, cityUnion, local, shenzhen, pseAids, resetInfo) = reader.readTransitOnly(tag, progress=::progress, readAllowed={readAllowed(token)})
+            val (no, logs, wallet, ssse, unionBins, lingnan, cityUnion, local, shenzhen, pseAids, resetInfo) = reader.readTransitOnly(tag, developerLog=devMode, progress=::progress, readAllowed={readAllowed(token)})
             val transit = if (no.isNotBlank() || engine.knownIssuer(wallet?.issuer.orEmpty())) CardReadResult(cardNo=no,logs=logs,walletDetail=wallet) else null
             progress(94)
             CardSession(transit = transit, walletDetail = wallet, ssse = ssse, apduLogs = logs, unionBins = unionBins,
@@ -1311,7 +1494,7 @@ class MainActivity : AppCompatActivity() {
             session.hasTransit -> renderCardPage(CardPage.TRANSIT)
             session.lingnan != null -> renderCardPage(CardPage.LINGNAN)
             session.cityUnion != null -> renderCardPage(CardPage.CITY_UNION)
-            session.local.isNotEmpty() -> session.local.first().let { renderCardPage(CardPage(it.id,it.name)) }
+            session.local.isNotEmpty() -> session.local.first().let { renderCardPage(CardPage(it.id,it.applicationName)) }
             else -> nfcDialog?.showError(noUnionRemark())
         }
     }

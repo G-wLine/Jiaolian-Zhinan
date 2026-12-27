@@ -15,3 +15,6 @@ RUN set -eu; \
     unzip -q /tmp/buildtools.zip -d "$ANDROID_HOME/build-tools"; \
     mv "$ANDROID_HOME/build-tools/android-14" "$ANDROID_HOME/build-tools/34.0.0"; \
     rm /tmp/gradle.zip /tmp/platform.zip /tmp/buildtools.zip
+
+# Formal release validates the checked-out commit before handling APKs.
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*

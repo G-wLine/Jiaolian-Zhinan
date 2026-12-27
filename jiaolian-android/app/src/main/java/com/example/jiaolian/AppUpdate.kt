@@ -89,11 +89,16 @@ internal object AppUpdate {
             val raw = files.string(abi) ?: continue
             val url = raw.takeIf { it.length <= 2048 }?.let(::https) ?: continue
             if (url.host.lowercase(Locale.ROOT) in allowed) {
-                val nativeDownload = if (installed.channel == "test") {
-                    val metadata = obj.get("nativeArtifacts")?.takeIf { it.isJsonObject }?.asJsonObject
-                        ?.get(abi)?.takeIf { it.isJsonObject }?.asJsonObject
+                val metadata = obj.get("nativeArtifacts")?.takeIf { it.isJsonObject }?.asJsonObject
+                    ?.get(abi)?.takeIf { it.isJsonObject }?.asJsonObject
+                val nativeDownload = if (installed.channel == "release") {
+                    // The top-level hash in the public feed belongs only to the universal APK.
+                    val digest = metadata?.string("sha256") ?: obj.string("sha256")?.takeIf { abi == "universal" }
+                    if (digest == null || !sha256.matches(digest) || !url.path.endsWith(".apk")) continue
+                    CnbTestUpdate.Download(url, version, digest)
+                } else {
                     CnbTestUpdate.prepare(url, name, version, metadata?.string("fileName"), metadata?.string("sha256"))
-                } else null
+                }
                 return Offer(name, notes, url, changes, nativeDownload)
             }
         }

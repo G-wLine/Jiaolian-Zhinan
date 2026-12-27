@@ -392,6 +392,9 @@ class ResultView(
             background = Ui.rounded(Ui.LIGHTBLUE, 8f); setPadding(Ui.rpx(12f), Ui.rpx(4f), Ui.rpx(12f), Ui.rpx(4f)); Ui.margins(this, 0,0,Ui.rpx(12f),0)
         })
         loc.addView(Ui.text(ctx, c.city, 30f, Color.parseColor("#202124"), true))
+        if(c.networkStatus=="已退网") loc.addView(Ui.text(ctx," 已退网？",22f,Color.parseColor("#d93025"),true).apply {
+            setOnClickListener { android.app.AlertDialog.Builder(ctx).setMessage("请注意${c.city}已退网").setPositiveButton("知道了",null).show() }
+        })
         head.addView(loc)
         head.addView(Ui.text(ctx, "起充 ${c.min}", 24f, Color.parseColor("#e65100"), true))
         body.addView(head)

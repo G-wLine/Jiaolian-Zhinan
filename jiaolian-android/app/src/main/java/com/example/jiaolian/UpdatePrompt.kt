@@ -16,7 +16,7 @@ import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
 import java.net.URI
 
-/** The browser handles CNB authentication and download; the app never reads its cookies. */
+/** Only the private test channel offers an explicit web fallback. */
 internal object UpdatePrompt {
     fun create(
         activity: Activity,

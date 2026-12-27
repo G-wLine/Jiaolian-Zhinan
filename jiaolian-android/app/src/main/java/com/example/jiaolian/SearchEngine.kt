@@ -23,7 +23,7 @@ class SearchEngine {
         var union: Boolean = false, var alipay: Boolean = false, var wechat: Boolean = false,
         var other: String = "", var renew: String = "", var note: String = "",
         var seg: String = "", var districtArea: String = "",
-        var placeholder: Boolean = false,
+        var placeholder: Boolean = false, var networkStatus:String="",
         var tableIin: String = "", var tableSeg: String = "", var rule: String = "",
         var closed: Boolean = false, var fallback: Boolean = false, var category: String = "", var payTags: List<String> = emptyList()
     ) {
@@ -40,12 +40,18 @@ class SearchEngine {
 
     data class Card(val iin:String, val name:String, val seg:String, val area:String, val aliases:List<String>,
                     val province:String, val yellow:Boolean, val append:Boolean, val ids:List<Int>, val human:List<Int>, val extra:List<Int>,
-                    val tags:List<String>, val humanExtra:List<Int>,val catalogOnly:Boolean=false,val face:String="",val issuer:String="",val status:String="") {
+                    val tags:List<String>, val humanExtra:List<Int>,val catalogOnly:Boolean=false,val face:String="",val issuer:String="",val status:String="",
+        val issuerShort:String="", val acquirer:String="") {
+        val searchable get() = status=="已发卡" || status=="已退网"
         var index=0
     }
     data class Meta(val category:String, val app:String, val hint:String, val closed:Boolean,
                     val prefix:List<String>,val deny:List<String>,val blocked:List<String>)
     data class Catalog(val meta:Map<Int, Meta>)
+    private data class ChannelGroups(val categories:List<String>,val byId:Map<String,String>)
+    private val channelGroups by lazy {
+        gson.fromJson(DataStore.assetText("channel-groups.json"),ChannelGroups::class.java).byId
+    }
     data class IinMatch(val card:Card, val name:String=card.name, val matchedSeg:String="", val isFallback:Boolean=false, val ids:List<Int> = card.ids, val extra:List<Int> = card.extra) {
         val iin get()=card.iin
         val matchedArea get()=card.area
@@ -54,23 +60,35 @@ class SearchEngine {
     private val meta=gson.fromJson(DataStore.assetText("rules.json"),Catalog::class.java).meta
     private val allCards=gson.fromJson<List<Card>>(DataStore.assetText("iin-table.json"),object:TypeToken<List<Card>>(){}.type)
         .mapIndexed { i,r ->
-            val status=when { r.issuer=="114514"->"未入网"; r.seg=="114514"->"未发卡"; else->"" }
-            r.copy(seg=if(r.seg=="114514") "" else r.seg,status=status).apply { index=i }
+            r.copy(seg=if(r.seg=="114514") "" else r.seg).apply { index=i }
         }
-    private val cards=allCards.filter { it.status.isEmpty() }
-    private val readable=allCards.filter { it.status!="未入网" }
-    private val issuers=readable.filter { Regex("[0-9]{8}").matches(it.issuer) }.associateBy { it.issuer }
+    private val cards=allCards.filter { it.searchable }
+    private val readable=allCards.filter { it.issuer!="114514" }
+    private val issuers=readable.filter { Regex("[0-9]{8}").matches(it.issuer) }.distinctBy { it.issuer }.associateBy { it.issuer }
     fun knownIssuer(code:String)=code in issuers
-    internal fun issuerName(code:String)=issuers[code]?.name.orEmpty()
+    internal fun issuerName(code:String)=issuers[code]?.issuerShort.orEmpty()
     internal fun transitAreas(no:String):List<TransitCodes.Area> {
         val d=digits(no)
-        val rows=byIin[d.take(8)].orEmpty().filter { !it.catalogOnly && it.status.isEmpty() }
+        val rows=byIin[d.take(8)].orEmpty().filter { !it.catalogOnly }
         val length=rows.maxOfOrNull { r->r.seg.split('/','／').filter { it.isNotEmpty() && d.drop(8).startsWith(it) }.maxOfOrNull { it.length } ?: 0 } ?: 0
         val candidates=if(length==0) rows else rows.filter { r->r.seg.split('/','／').any { it.length==length && d.drop(8).startsWith(it) } }
-        return candidates.filter { it.province.isNotEmpty() && it.area.isNotEmpty() }.map {
-            val tail=if(it.area.startsWith(it.province)) it.area.removePrefix(it.province).replaceFirst(Regex("^(省|市|(?:壮族|回族|维吾尔)?自治区)"),"") else ""
-            TransitCodes.Area(it.province,it.area,Regex("^.+?(?:市|自治州|地区|盟)").find(tail)?.value.orEmpty())
+        return candidates.mapNotNull(::transitArea)
+    }
+    private fun transitArea(card:Card):TransitCodes.Area? {
+        if(card.province.isBlank() || card.area.isBlank()) return null
+        val tail=if(card.area.startsWith(card.province)) card.area.removePrefix(card.province)
+            .replaceFirst(Regex("^(省|市|(?:壮族|回族|维吾尔)?自治区)"),"") else ""
+        return TransitCodes.Area(card.province,card.area,Regex("^.+?(?:市|自治州|地区|盟)").find(tail)?.value.orEmpty())
+    }
+    internal fun primaryTransitArea(no:String, match:IinMatch?):TransitCodes.Area? {
+        val d=digits(no)
+        val selected=match?.takeUnless { it.isFallback }?.card ?: return null
+        if(selected.iin!=d.take(8) || !Regex("[0-9]{8}").matches(selected.issuer) ||
+            selected.seg.split('/','／').none { it.isNotBlank() && d.drop(8).startsWith(it) }) return null
+        val main=byIin[selected.iin].orEmpty().filter {
+            !it.catalogOnly && it.seg.isBlank() && it.tags.isEmpty() && it.issuer==selected.issuer
         }
+        return main.mapNotNull(::transitArea).distinct().singleOrNull()
     }
     private val sources=DataStore.channels.filter{it.id in meta}.associateBy { it.id }
     private val byIin=readable.groupBy { it.iin }
@@ -82,7 +100,7 @@ class SearchEngine {
         DataStore.statsChannels=meta.values.map{it.app}.distinct().size
     }
     companion object {
-        val CATEGORIES = listOf("官方APP", "其他APP", "云闪付", "云闪付小程序", "支付宝", "支付宝小程序", "微信", "微信小程序")
+        val CATEGORIES = listOf("官方APP","其他APP","云闪付","云闪付小程序","支付宝","支付宝小程序","微信","微信小程序")
         val PAY_KEYS = listOf("digital", "union", "alipay", "wechat", "other")
         fun payLabel(k: String) = when (k) { "digital" -> "数字人民币"; "union" -> "银联/云闪付"; "alipay" -> "支付宝"; "wechat" -> "微信"; "other" -> "其他"; else -> k }
 
@@ -115,7 +133,9 @@ class SearchEngine {
     }
 
 
-    fun categoryOf(c:C)=if(c.placeholder) "无" else c.category
+    fun categoryOf(c:C)=if(c.placeholder) "无" else groupFor(c.id.substringAfterLast('-'),c.category)
+    private fun groupFor(id:String,legacy:String)=channelGroups[id] ?: legacy
+    private fun inCategory(c:C,key:String)=if(key in CATEGORIES) categoryOf(c)==key else c.category==key
     fun payTags(c: C): List<String> {
         val out = mutableListOf<String>()
         if (c.digital) out.add("数字人民币")
@@ -139,7 +159,7 @@ class SearchEngine {
         setOf("单标","双标","三标","数币","岭南通","八达通","澳门通","深圳通","住建","金融借记"),
         setOf("国际","国密","双算法"),setOf("双应用","电子钱包"))
     private data class Decision(val pool:List<Card> = emptyList(), val features:List<String> = emptyList(),
-                                val resolved:IinMatch? = null)
+                                val resolved:IinMatch? = null, val conflict:Boolean=false)
     private fun identity(rows:List<Card>, main:Card, probe:Map<String,Any?>, tail:String):Decision {
         val root=base(main.name)
         val human=probe["human"]==true
@@ -185,13 +205,26 @@ class SearchEngine {
             allowed.firstOrNull { it.seg=="9000" }?.let { return Decision(resolved=IinMatch(it,matchedSeg="9000")) }
         }
         val supported=allowed.filter { r->r.seg.isEmpty() || r.seg.split('/','／').any { k->k.isNotEmpty() && tail.startsWith(k) } }
+        fun segments(r:Card)=r.seg.split('/','／').filter { it.isNotBlank() && tail.startsWith(it) }
+        val longest=supported.maxOfOrNull { r->segments(r).maxOfOrNull { it.length } ?: 0 } ?: 0
+        val specific=if(longest>0) supported.filter { r->segments(r).any { it.length==longest } } else emptyList()
+        val compatible=specific.filterNot { r->
+            r.tags.any { t->levels.any { g->t in g && t !in marks && marks.any { it in g } } }
+        }
+        // A feature on a generic row cannot outrank an unambiguous, compatible product range.
+        if(compatible.isNotEmpty() && compatible.all { it.name==compatible.first().name })
+            return Decision(resolved=IinMatch(compatible.first(),matchedSeg=tail.take(longest)))
+        val featureRows=if(compatible.isNotEmpty()) compatible else if(specific.isEmpty()) supported else emptyList()
         for(group in levels){
-            val hit=supported.filter{r-> r.tags.any{it in group} && r.tags.all{it in marks}}
+            val hit=featureRows.filter{r-> r.tags.any{it in group} && r.tags.all{it in marks}}
             val count=hit.maxOfOrNull{it.tags.size} ?: continue
             val best=hit.filter{it.tags.size==count}
-            if(best.all{it.name==best.first().name}) return Decision(resolved=IinMatch(best.first()))
+            if(best.all{it.name==best.first().name}) return Decision(resolved=IinMatch(best.first(),
+                matchedSeg=if(compatible.isNotEmpty()) tail.take(longest) else ""))
             return Decision(best,best.first().tags.filter{t->best.all{t in it.tags}})
         }
+        if(specific.isNotEmpty() && compatible.isEmpty())
+            return Decision(features=marks.filter { it in setOf("单标","双标","三标") },conflict=true)
         val pool=supported.filterNot{r->r.tags.any{t->levels.any{g->t in g && g.any{it in marks} && t !in marks}}}
         if(pool.isNotEmpty() && allowed.all{it.name==pool.first().name}) return Decision(resolved=IinMatch(pool.first()))
         if(pool.none{it.seg.isNotEmpty()}) {
@@ -206,7 +239,8 @@ class SearchEngine {
     fun matchIinTable(no:String,probe:Map<String,Any?>?=null):IinMatch? {
         val d=digits(no)
         val group=byIin[d.take(8)].orEmpty()
-        val rows=if(probe==null) group.filter { it.status.isEmpty() } else group
+        if(group.isEmpty() && allCards.any { it.iin==d.take(8) && it.issuer=="114514" }) return null
+        val rows=if(probe==null) group.filter { it.searchable } else group
         val issuer=(probe?.get("issuer") as? String)?.let { issuers[it] }
         fun fromIssuer():IinMatch? {
             val r=issuer ?: return null
@@ -230,9 +264,10 @@ class SearchEngine {
             hits.add(r)
         }
         val segment=tail.take(length)
-        if(hits.isNotEmpty() && hits.all{it.name==hits.first().name})
+        if(hits.isNotEmpty() && (main.iin=="31048800" || hits.all{it.name==hits.first().name}))
             return IinMatch(hits.first(),matchedSeg=segment)
-        if(issuer!=null && hits.isEmpty()) return fromIssuer()
+        if(!decision.conflict && issuer!=null && hits.isEmpty()) return fromIssuer()
+        if(!decision.conflict && probe!=null && hits.isEmpty() && !main.searchable && main.seg.isEmpty()) return IinMatch(main)
         val root=hits.map{base(it.name)}.distinct().singleOrNull() ?: base(main.name)
         val fallback=rows.find{it.name==root} ?: main
         if(probe==null)return IinMatch(fallback,root,segment)
@@ -251,7 +286,7 @@ class SearchEngine {
         val scope=seg.ifBlank{if(match?.isFallback==true) "" else r.seg}
         val note=if(seg.isNotBlank() && match?.isFallback!=true && r.append) "${r.iin}$seg 对应 ${r.area}" else ""
         return (ch?.let{C.from(it)} ?: C()).apply {
-            this.id="${r.index}-$id"; province=r.province;city=match?.name?:r.name
+            this.id="${r.index}-$id"; networkStatus=r.status; province=r.province;city=match?.name?:r.name
             iin=listOf(r.iin)
             iinRaw=if(scope.isNotBlank()) "${r.iin}\n($scope)" else if(ch?.iin?.size==1) ch.iinRaw else r.iin
             app=m?.app ?: "无"; min=ch?.min ?: "无"; category=m?.category ?: "无"
@@ -305,7 +340,7 @@ class SearchEngine {
     fun filterRows(list:List<C>,o:SearchOpts):List<C> {
         val amounts=o.mins.map{minTiers.toMap()[it] ?: it}
         return list.filter { c->(o.pays.isEmpty() || o.pays.any{paid(c,it)}) &&
-            (o.cats.isEmpty() || c.category in o.cats) && (amounts.isEmpty() || tidy(c.min) in amounts) }
+            (o.cats.isEmpty() || o.cats.any { inCategory(c,it) }) && (amounts.isEmpty() || tidy(c.min) in amounts) }
     }
     private fun hit(r:Card,key:String)=r.aliases.any{norm(it)==key}
     fun hasArea(province:String,area:String)=cards.any{(province.isBlank()||norm(it.province)==norm(province)) && hit(it,norm(area))}
@@ -324,7 +359,7 @@ class SearchEngine {
         val indices=hashSetOf<Int>()
         for((id,c) in sources){
             val m=meta.getValue(id)
-            val ok=if(amount)norm(c.min)==term else (pay.isNotEmpty() && paid(C.from(c),pay)) || term in norm(m.app+" "+c.other+" "+m.category)
+            val ok=if(amount)norm(c.min)==term else (pay.isNotEmpty() && paid(C.from(c),pay)) || term in norm(m.app+" "+c.other+" "+m.category+" "+groupFor(c.id.toString(),m.category))
             if(ok && id in reverse){
                 channelHits.add(id)
                 indices.addAll(reverse[id].orEmpty())
@@ -336,7 +371,7 @@ class SearchEngine {
         val kw=norm(o.keyword);val p=norm(o.province)
         if(kw=="114514") {
             if(!ReaderMode.persistent) return emptyList()
-            return filterRows(allCards.filter { it.status.isNotEmpty() }.map { r ->
+            return filterRows(allCards.filter { !it.searchable }.map { r ->
                 rowOf(r,0).apply { city=r.name+"("+r.status+")"; note=r.status; iinRaw=r.iin }
             },o)
         }

@@ -1,0 +1,194 @@
+{
+  "sourceWorkbook": "交联指南-字典汇总_补票规则_20261224.xlsx",
+  "sourceWorkbookSha256": "e9971ec86a8b88dd7bc8c2a4b3732b041b5b1ef75fda56f0ea01d8d8f12693fa",
+  "labels": {
+    "overstay": "补扣费",
+    "paidExitUpdate": "出站付费更新",
+    "exitUpdate": "出站免费更新",
+    "freeEntry": "进站更新",
+    "addEntry": "补进站",
+    "fallback": "补票"
+  },
+  "remarks": {
+    "overstay": "补扣费",
+    "paidExitUpdate": "出站付费更新",
+    "exitUpdate": "出站免费更新",
+    "freeEntry": "进站更新",
+    "addEntry": "补进站"
+  },
+  "headingLabels": {
+    "overstay": "超时"
+  },
+  "cases": [
+    {
+      "priority": 1,
+      "key": "overstay",
+      "label": "补扣费",
+      "condition": "已关联进、补、出；已超系统规定乘车时限；记录确实有补扣。",
+      "remark": "补扣费",
+      "display": "总价左侧标超时；补票备注和实扣金额放在小图标左边。"
+    },
+    {
+      "priority": 2,
+      "key": "paidExitUpdate",
+      "label": "出站付费更新",
+      "condition": "已关联进站和出站，夹在两者之间的补票明确扣费为 0 元。",
+      "remark": "出站付费更新",
+      "display": "补票备注和金额放在小图标左边；未知金额不作零元。"
+    },
+    {
+      "priority": 3,
+      "key": "exitUpdate",
+      "label": "出站免费更新",
+      "condition": "不自动判断；如确认为出站免费更新，可手动填写。",
+      "remark": "出站免费更新",
+      "display": "补票行时间前显示备注。"
+    },
+    {
+      "priority": 4,
+      "key": "freeEntry",
+      "label": "进站更新",
+      "condition": "仅关联同站进站；在对应系统免费更新窗口内；补票明确为 0 元。",
+      "remark": "进站更新",
+      "display": "补票行时间前显示备注，窗口包含边界。"
+    },
+    {
+      "priority": 5,
+      "key": "addEntry",
+      "label": "补进站",
+      "condition": "可读记录无关联进站，且无更优先的明确出站分类。",
+      "remark": "补进站",
+      "display": "补票行时间前显示备注；关联有冲突不推断。"
+    },
+    {
+      "priority": 6,
+      "key": "fallback",
+      "label": "补票",
+      "condition": "运营系统时限缺失、金额不明或证据冲突，不推断更具体原因。",
+      "remark": null,
+      "display": "保留原记录；用户可手填备注。"
+    }
+  ],
+  "systems": [
+    {
+      "system": "上海地铁",
+      "limitMinutes": 240,
+      "freeUpdateMinutes": 10,
+      "fixedSurchargeCents": 300,
+      "effectiveFrom": null,
+      "excludedRouteParts": [
+        "磁浮",
+        "金山铁路",
+        "机场联络线",
+        "市域",
+        "有轨电车"
+      ],
+      "source": "https://www.jfdaily.com/sgh/detail?id=4079356",
+      "freeUpdateSource": "https://m.thepaper.cn/newsDetail_forward_25316529",
+      "note": "普通线网；超时费以补票实扣核对"
+    },
+    {
+      "system": "北京地铁",
+      "limitMinutes": 240,
+      "freeUpdateMinutes": null,
+      "fixedSurchargeCents": 300,
+      "effectiveFrom": null,
+      "excludedRouteParts": [
+        "机场",
+        "市郊",
+        "有轨电车"
+      ],
+      "source": "https://www.beijing.gov.cn/fuwu/bmfw/sy/jrts/202610/t20261027_4920406.html",
+      "freeUpdateSource": null,
+      "note": "普通线网；机场线不套用"
+    },
+    {
+      "system": "天津轨道交通",
+      "limitMinutes": 240,
+      "freeUpdateMinutes": 10,
+      "fixedSurchargeCents": null,
+      "effectiveFrom": "2025-12-01",
+      "excludedRouteParts": [],
+      "source": "https://www.tj.gov.cn/zwgk/szfgb/xqk/2026/6/bmgfxwj/202604/t20260402_7275510.html",
+      "freeUpdateSource": "https://www.tj.gov.cn/zwgk/szfgb/xqk/2026/6/bmgfxwj/202604/t20260402_7275510.html",
+      "note": "2025-12-01起；同站取消"
+    },
+    {
+      "system": "广州地铁",
+      "limitMinutes": 270,
+      "freeUpdateMinutes": null,
+      "fixedSurchargeCents": null,
+      "effectiveFrom": null,
+      "excludedRouteParts": [
+        "城际",
+        "有轨电车"
+      ],
+      "source": "https://www.haizhu.gov.cn/hzdt/ztlm/tzhz/rjhj/yxhz/content/mpost_9171123.html",
+      "freeUpdateSource": null,
+      "note": "地铁线网，非城际"
+    },
+    {
+      "system": "深圳地铁",
+      "limitMinutes": 210,
+      "freeUpdateMinutes": 20,
+      "fixedSurchargeCents": null,
+      "effectiveFrom": null,
+      "excludedRouteParts": [
+        "有轨电车",
+        "城际"
+      ],
+      "source": "https://www.szmc.net/szmc_m/shentieyunying/yunyingzixun/piaowuxinxi/chepiaoshiyongfangfa/",
+      "freeUpdateSource": "https://www.szmc.net/szmc_m/shentieyunying/yunyingzixun/piaowuxinxi/chepiaoshiyongfangfa/",
+      "note": "当日同站非付费区免费更新"
+    },
+    {
+      "system": "重庆轨道交通",
+      "limitMinutes": 180,
+      "freeUpdateMinutes": null,
+      "fixedSurchargeCents": null,
+      "effectiveFrom": null,
+      "excludedRouteParts": [
+        "城际",
+        "市域"
+      ],
+      "source": "https://jtj.cq.gov.cn/zwgk_240/zfxxgkml/zczxwdk_370463/jtzcfg/202210/t20221012_11180199.html",
+      "freeUpdateSource": null,
+      "note": "轨道运营方原因除外；仅在有实扣记录时标记"
+    },
+    {
+      "system": "杭州地铁",
+      "limitMinutes": 240,
+      "freeUpdateMinutes": 10,
+      "fixedSurchargeCents": null,
+      "effectiveFrom": null,
+      "excludedRouteParts": [
+        "城际",
+        "市域"
+      ],
+      "source": "https://www.hhtz.gov.cn/art/2025/7/15/art_1486030_59077300.html",
+      "freeUpdateSource": "https://www.hhtz.gov.cn/art/2025/7/15/art_1486030_59077300.html",
+      "note": "同站取消；不用于单独运营的城际"
+    },
+    {
+      "system": "苏州轨道交通",
+      "limitMinutes": 240,
+      "freeUpdateMinutes": 10,
+      "fixedSurchargeCents": null,
+      "effectiveFrom": null,
+      "excludedRouteParts": [
+        "有轨电车",
+        "市域",
+        "城际"
+      ],
+      "source": "https://www.suzhou.gov.cn/678ktzt/gdjtzd/202406/ea674ddfade24b16830e87f42a954a7f.shtml",
+      "freeUpdateSource": "https://www.suzhou.gov.cn/678ktzt/gdjtzd/202406/ea674ddfade24b16830e87f42a954a7f.shtml",
+      "note": "本地线网规则；不用于沪苏无感换乘"
+    }
+  ],
+  "sourceWorkbookOverrides": {
+    "exitUpdate.remark": "出站免费更新",
+    "paidExitUpdate.condition": "进出站之间的零元补票默认出站付费更新",
+    "exitUpdate.condition": "不自动判断",
+    "supplement.display": "备注和金额在小图标左边"
+  }
+}

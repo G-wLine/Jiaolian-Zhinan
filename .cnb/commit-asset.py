@@ -1,13 +1,38 @@
-"""Publish only the signed release APK as a CNB commit asset."""
+"""Upload approved prepared or signed APKs as short-lived CNB commit assets."""
+import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import urllib.request
 from urllib.parse import urlparse, urljoin
 
 file = Path(sys.argv[1])
-assert file.name == "Jiaolian-1.0.39-148.apk"
+prefix = r"Jiaolian-[0-9]+[.][0-9]+[.][0-9]+-[1-9][0-9]*"
+event = os.environ.get("CNB_EVENT", "")
+sn = os.environ.get("CNB_BUILD_ID", "")
+if (os.environ.get("CNB_REPO_SLUG") != "G-wLine/Jiaolian-Zhinan"
+        or os.environ.get("CNB_BRANCH") != "Android"
+        or os.environ.get("CNB_BUILD_USER") != "G-wLine"
+        or not re.fullmatch(r"[0-9a-f]{40}", os.environ.get("CNB_COMMIT", ""))):
+    raise SystemExit("Commit asset upload requires the approved Android repository and owner")
+release_spec = importlib.util.spec_from_file_location("dual_release", Path(__file__).with_name("dual-release.py"))
+release = importlib.util.module_from_spec(release_spec)
+release_spec.loader.exec_module(release)
+try:
+    if event in (release.PREPARE_EVENT, release.CHAIN_PREPARE):
+        release.verify_prepare_context()
+        valid = re.fullmatch(prefix + "-prepared-" + re.escape(sn) + r"[.]apk", file.name)
+    elif event == "api_trigger_release_sign_dual":
+        release.verify_signing_context()
+        valid = re.fullmatch(prefix + r"[.]apk", file.name)
+    else:
+        valid = False
+except release.Stop as exc:
+    sys.exit(str(exc))
+if not valid or not file.is_file() or not 500000 <= file.stat().st_size <= 48 * 1024 * 1024:
+    raise SystemExit("Unexpected APK name, size or upload context")
 host = "https://api.cnb.cool"
 base = "/G-wLine/Jiaolian-Zhinan/-/git/commit-assets/" + os.environ["CNB_COMMIT"] + "/"
 headers = {"Authorization": "Bearer " + os.environ["CNB_TOKEN"],

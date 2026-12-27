@@ -25,7 +25,7 @@ internal class UpdateInstaller(private val activity: AppCompatActivity) {
     fun review(file: File) {
         AlertDialog.Builder(activity)
             .setTitle("安装包验证通过")
-            .setMessage(if (canInstall()) "由系统确认是否覆盖安装。" else "需要先允许此测试 App 安装应用，再由系统确认是否覆盖安装。")
+            .setMessage(if (canInstall()) "由系统确认是否覆盖安装。" else "需要先允许此应用安装更新，再由系统确认是否覆盖安装。")
             .setNegativeButton("取消") { _, _ -> file.parentFile?.deleteRecursively() }
             .setPositiveButton(if (canInstall()) "继续安装" else "去授权") { _, _ ->
                 if (!canInstall()) {

@@ -1,0 +1,36 @@
+// Measure actual task execution windows, not the gaps between console log lines.
+def tracked = [
+    ':app:compileReleaseKotlin'             : 'app_compile_kotlin',
+    ':app:compileReleaseJavaWithJavac'      : 'app_compile_java',
+    ':app:compileReleaseUnitTestKotlin'      : 'test_compile_kotlin',
+    ':app:compileReleaseUnitTestJavaWithJavac': 'test_compile_java',
+    ':app:testReleaseUnitTest'              : 'unit_test',
+    ':app:mergeDexRelease'                  : 'merge_dex',
+    ':app:packageRelease'                   : 'apk_package',
+    ':app:lintVitalAnalyzeRelease'          : 'lint_analyze',
+    ':app:lintVitalRelease'                 : 'lint',
+]
+def starts = new java.util.concurrent.ConcurrentHashMap<String, Long>()
+def observed = java.util.concurrent.ConcurrentHashMap.newKeySet()
+gradle.taskGraph.beforeTask { task ->
+    if (tracked.containsKey(task.path)) starts.put(task.path, System.nanoTime())
+}
+gradle.taskGraph.afterTask { task, state ->
+    def key = tracked[task.path]
+    if (key != null) {
+        def start = starts.remove(task.path)
+        observed.add(task.path)
+        def status = state.failure != null ? 'FAILED' :
+            state.skipMessage == 'FROM-CACHE' ? 'FROM_CACHE' :
+            state.noSource ? 'NO_SOURCE' :
+            state.upToDate ? 'UP_TO_DATE' :
+            state.skipped ? 'SKIPPED' : 'EXECUTED'
+        def millis = start == null ? 'NA' : ((System.nanoTime() - start) / 1_000_000L).longValue()
+        println "JIAOLIAN_TIMING_V1 ${key} ${millis} ${status} ${task.path}"
+    }
+}
+gradle.buildFinished {
+    tracked.each { path, key ->
+        if (!observed.contains(path)) println "JIAOLIAN_TIMING_V1 ${key} NA NOT_RUN ${path}"
+    }
+}

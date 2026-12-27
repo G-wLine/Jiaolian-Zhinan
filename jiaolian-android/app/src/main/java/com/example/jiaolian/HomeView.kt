@@ -32,9 +32,13 @@ class HomeView(
     private lateinit var areaPickerText: TextView
     private lateinit var historyBox: LinearLayout
     private var historyPopup: PopupWindow? = null
+    private lateinit var keywordBar:View
+    private var suppressHistory=false
     private fun showHistory(anchor: View) {
         val popup = historyPopup ?: return
-        if (history.isEmpty() || popup.isShowing || !anchor.isAttachedToWindow || anchor.width == 0) return
+        if(suppressHistory || !etKeyword.hasFocus() || !anchor.isAttachedToWindow || anchor.width==0)return
+        if(!renderHistory()) { popup.dismiss();return }
+        if(popup.isShowing)return
         popup.width = anchor.width
         popup.showAsDropDown(anchor,0,Ui.rpx(8))
     }
@@ -51,8 +55,7 @@ class HomeView(
     }.getOrElse { mutableListOf() }
     private fun saveHistory() {
         prefs.edit().putString("entries", gson.toJson(history)).apply()
-        renderHistory()
-        if (history.isEmpty()) historyPopup?.dismiss()
+        if(this::keywordBar.isInitialized)showHistory(keywordBar)
     }
     private fun isCard(text: String) = Regex("[0-9]{8,}").containsMatchIn(text.filterNot { it.isWhitespace() || it == '-' })
     fun hideHistory() {
@@ -128,7 +131,7 @@ class HomeView(
         top.addView(menuBtn)
 
         // 菜单用 PopupWindow 悬浮，不参与 hero 布局（避免撑高 hero）
-        val menuItems = listOf("privacy" to "隐私政策", "about" to "关于本工具", "feature" to "功能介绍", "notice" to "使用须知", "thanks" to "特别鸣谢", "appLog" to "APP更新日志", "dataLog" to "数据更新日志", "testMini" to "微信小程序")
+        val menuItems = listOf("tripPack" to "我的卡包", "privacy" to "隐私政策", "about" to "关于本工具", "feature" to "功能介绍", "notice" to "使用须知", "thanks" to "特别鸣谢", "appLog" to "APP更新日志", "dataLog" to "数据更新日志", "testMini" to "微信小程序")
         val menuView = Ui.linear(ctx, true).apply {
             setBackgroundColor(Color.WHITE)
             background = Ui.rounded(Ui.WHITE, 12f)
@@ -192,6 +195,7 @@ class HomeView(
             gravity = Gravity.CENTER_VERTICAL
         }
         bar.addView(Ui.text(ctx, "⌕", 38f, Color.parseColor("#9aa0a6")).apply { Ui.margins(this, 0,0,Ui.rpx(14f),0) })
+        keywordBar=bar
         etKeyword = EditText(ctx).apply {
             hint = "卡/号/区划/渠道/支付/起充等"
             setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.rpx(27f).toFloat())
@@ -205,7 +209,7 @@ class HomeView(
             setOnEditorActionListener { _, id, _ ->
                 if (id == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { doSearch(); true } else false
             }
-            setOnFocusChangeListener { _, has -> if (has) showHistory(bar) else historyPopup?.dismiss() }
+            setOnFocusChangeListener { _, has -> if (has) post { showHistory(bar) } else historyPopup?.dismiss() }
             setOnClickListener { showHistory(bar) }
         }
         bar.addView(etKeyword)
@@ -230,18 +234,13 @@ class HomeView(
         wrap.addView(bar)
 
         // 历史下拉
-        historyBox = Ui.linear(ctx, true).apply {
-            background = Ui.rounded(Ui.WHITE, 16f)
-            elevation = 10f
-            setPadding(Ui.rpx(24f), Ui.rpx(20f), Ui.rpx(24f), Ui.rpx(12f))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(8f) }
-        }
-        historyPopup = PopupWindow(historyBox,-2,-2,false).apply {
-            isOutsideTouchable = true
-            inputMethodMode = PopupWindow.INPUT_METHOD_NEEDED
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-            elevation = Ui.dp(6f).toFloat()
-        }
+        historyBox = SearchHistoryStyle.panel(ctx)
+        historyPopup = SearchHistoryStyle.popup(historyBox,false)
+        etKeyword.addTextChangedListener(object:android.text.TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { showHistory(keywordBar) }
+            override fun afterTextChanged(s:android.text.Editable?) {}
+        })
         renderHistory()
         return wrap
     }
@@ -275,38 +274,23 @@ class HomeView(
         historyPopup?.dismiss()
     }
 
-    private fun renderHistory() {
+    private fun renderHistory():Boolean {
+        val query=etKeyword.text.toString().trim()
+        val visible=history.filter { query.isEmpty() || it.label.contains(query,ignoreCase=true) ||
+            it.opts.keyword.contains(query,ignoreCase=true) }
         historyBox.removeAllViews()
-        val head = Ui.linear(ctx, false).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.text(ctx, "搜索历史", 22f, Color.parseColor("#9aa0a6")))
-        val clear = Ui.text(ctx, "清空", 22f, Ui.BLUE).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); gravity = Gravity.END; setOnClickListener { history.clear(); saveHistory() } }
-        head.addView(clear); historyBox.addView(head)
-        val list = FlowLayout(ctx)
-        history.forEach { h ->
-            val chip = Ui.linear(ctx, false).apply {
-                background = Ui.rounded(Color.parseColor("#f1f3f5"), 100f)
-                setPadding(Ui.rpx(20f), Ui.rpx(8f), Ui.rpx(12f), Ui.rpx(8f))
-                layoutParams = ViewGroup.MarginLayoutParams(-2,-2).apply { setMargins(0,0,Ui.rpx(12),Ui.rpx(12)) }
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            chip.addView(Ui.text(ctx, h.label, 23f, Color.parseColor("#5f6368")).apply {
-                maxWidth = Ui.rpx(520); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
-                setOnClickListener { etKeyword.setText(h.opts.keyword); hideHistory(); onHistory(h.opts) }
-            })
-            chip.addView(Ui.text(ctx, " ×", 23f, Color.parseColor("#9aa0a6")).apply {
-                Ui.margins(this, Ui.rpx(6f), 0, 0, 0)
-                setOnClickListener { history.remove(h); saveHistory() }
-            })
-            list.addView(chip)
+        if(visible.isEmpty())return false
+        historyBox.addView(SearchHistoryStyle.header(ctx,"搜索历史","清空") { history.clear();saveHistory() })
+        val list=FlowLayout(ctx)
+        visible.forEach { h ->
+            list.addView(SearchHistoryStyle.chip(ctx,h.label,{
+                suppressHistory=true
+                try { hideHistory();etKeyword.setText(h.opts.keyword);onHistory(h.opts) }
+                finally { suppressHistory=false }
+            },{ history.remove(h);saveHistory() }))
         }
-        val scroller = object : ScrollView(ctx) {
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(Ui.rpx(300), View.MeasureSpec.AT_MOST))
-            }
-        }
-        scroller.addView(list)
-        scroller.setOnTouchListener { v, _ -> v.parent.requestDisallowInterceptTouchEvent(true); false }
-        historyBox.addView(scroller)
+        historyBox.addView(SearchHistoryStyle.scroller(ctx,list))
+        return true
     }
 
     /** 行政区划查找 */

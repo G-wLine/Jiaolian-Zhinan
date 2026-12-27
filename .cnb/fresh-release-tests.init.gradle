@@ -1,0 +1,7 @@
+// Release tests must execute even when compile outputs are reused from Gradle's build cache.
+gradle.beforeProject { project ->
+    project.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+        outputs.doNotCacheIf('formal release runs the tests') { true }
+        outputs.upToDateWhen { false }
+    }
+}

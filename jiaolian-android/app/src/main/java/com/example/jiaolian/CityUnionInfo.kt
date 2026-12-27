@@ -35,6 +35,7 @@ internal fun amount(balance:String, combined:String, init:String, transit:Boolea
 }
 
 private fun cuInterchangeText(code:String):String {
+    if(code=="0000") return "0000(非互通)"
     if(!code.valid()) return code
     val entry=regions.interop[code] ?: return code
     val status=when(entry.getOrNull(1)) {
@@ -108,12 +109,13 @@ data class CityUnionInfo(
     val issueDate:String="", val expiryDate:String="", val cardStatus:String="",
     val interchangeId:String="", val keyVersion:String="", val algorithmMark:String="",
     val issueDateConflict:String="", val expiryDateConflict:String="",
-    val issuerDisplay:String="", val regionDisplay:String=""
+    val issuerDisplay:String="", val regionDisplay:String="",val trips:TripHistory?=null,
+    private val dualSerialDisplay:String=""
 ) {
     internal data class NumberUi(val serial:String,val face:String,val reason:String)
     internal fun numberUi(dual:Boolean,printed:String=faceNumber):NumberUi =
         if(!dual) NumberUi(number,printed,faceNumberReason)
-        else NumberUi(standardNumber.ifEmpty { if(CuFaceNumber.serial(number) || faceNumber.isNotEmpty()) "未核实" else "未读到" },"",
+        else NumberUi(dualSerialDisplay.ifEmpty { standardNumber }.ifEmpty { if(CuFaceNumber.serial(number) || faceNumber.isNotEmpty()) "未核实" else "未读到" },"",
             if(jinhuaUnprinted) JINHUA_CARD_FACE_REASON else "有交通部应用的卡，卡面通常不印住建部卡号。")
 
     companion object {
@@ -122,24 +124,23 @@ data class CityUnionInfo(
             if(cuSerial.matches(serial) && serial.valid()) serial.take(4) else ""
 
         const val AID="A00000000386980701"
-        internal fun validBasic(value:String)=value.length==60 && value.valid()
+        internal fun validBasic(value:String)=value.valid() && Regex("[0-9A-F]{60}").matches(value)
         fun parse(mf:String,selected:String,file:String,balance:String,init:String,sak:String="",publicReply:String=""):CityUnionInfo? {
-            val main=selected.ifEmpty { file }
+            val main=file.takeIf { validBasic(it) }.orEmpty().ifEmpty { selected }
             if(main.isEmpty() && balance.body(4).let { it.isEmpty() || it=="FFFFFFFF" }) return null
             val issue=Issuance(mf)
             val serial=main.part(12,20)
             val code=main.part(2,4)
-            val fileCode=file.part(2,4)
-            val conflict=fileCode.valid() && code.valid() && fileCode!=code
-            val linked=!conflict && issue.serial.valid() && (!serial.valid() || issue.serial==serial)
+            val fileCityWins=validBasic(file) && CuFaceNumber.city(code) && CuFaceNumber.city(selected.part(2,4)) && code!=selected.part(2,4)
+            val linked=issue.serial.valid() && (!serial.valid() || issue.serial==serial)
                 && (!code.valid() || code==issue.code) && (main.isEmpty() || issue.dalian || mf.part(0,2)==main.part(0,2))
             // INFO05 归属通过应用序列号及发卡方互相核对；不同城市值不替代该核对。
-            val issueLinked=!conflict && CuFaceNumber.serial(issue.serial) &&
+            val issueLinked=CuFaceNumber.serial(issue.serial) &&
                 (!CuFaceNumber.serial(serial) || issue.serial==serial) &&
                 (main.isEmpty() || issue.dalian || mf.part(0,2)==main.part(0,2))
             val issuer=if(main.part(0,2)=="A000" || issueLinked && mf.part(0,2)=="A000") "A000" else ""
             val issuedCity=if(issueLinked && CuFaceNumber.city(issue.code)) issue.code else ""
-            val cityCode=when { conflict -> ""; issuedCity.isNotEmpty() -> issuedCity; issuer=="A000" -> "0560"; CuFaceNumber.city(code) -> code; else -> "" }
+            val cityCode=when { fileCityWins -> code; issuedCity.isNotEmpty() -> issuedCity; issuer=="A000" -> "0560"; CuFaceNumber.city(code) -> code; else -> "" }
             val rawNo=when {CuFaceNumber.serial(serial)->serial;issueLinked->issue.serial;else->""}
             val region=regions.prefixes[rawNo.take(6)]?.takeIf { cityCode.isNotEmpty() && rawNo.startsWith(cityCode) }
                 ?: regions.cities[cityCode]
@@ -149,7 +150,7 @@ data class CityUnionInfo(
             val tj=cityCode=="3000"
             val isJinhua=cityCode=="3210"
             val isSuzhou=cityCode=="2150"
-            val inferredKind=if(conflict) "" else serialKind(rawNo)
+            val inferredKind=serialKind(rawNo)
             val jinhuaKind=if(isJinhua) inferredKind else ""
             val jinhuaUnprinted=jinhuaKind=="0080"
             val displayBrand=when {
@@ -159,21 +160,24 @@ data class CityUnionInfo(
             }
             val iin=if(isJinhua) "31048805".takeIf { jinhuaKind=="0080" } else region?.get(2)?.takeIf { it.isNotEmpty() }
             val sh=cityCode=="2000" && rawNo.valid()
-            val face = if(conflict) "" else CuFaceNumber.number(issuedCity,rawNo,issuer,issueLinked && issue.shanghai,sak)
+            val face = CuFaceNumber.number(if(fileCityWins && issuedCity!=code) "" else issuedCity,rawNo,issuer,issueLinked && issue.shanghai,sak)
             // 金华卡即使没有印刷号，也有独立的 16 位显示规则：保留后 12 位。
-            val display = if(CuFaceNumber.serial(rawNo) && cityCode.isNotEmpty() && (rawNo.startsWith(cityCode) || cityCode=="3100" && rawNo.startsWith("4880"))) rawNo else CuFaceNumber.serial16(cityCode,face).ifEmpty {
+            val yiwuKindSerial = cityCode == "3220" && CuFaceNumber.serial(rawNo) && rawNo.startsWith("0300")
+            val display = if (yiwuKindSerial) "3220" + rawNo.drop(4) else if(CuFaceNumber.serial(rawNo) && cityCode.isNotEmpty() && (rawNo.startsWith(cityCode) || cityCode=="3100" && rawNo.startsWith("4880"))) rawNo else CuFaceNumber.serial16(cityCode,face).ifEmpty {
                 if (isJinhua && face.isEmpty() && CuFaceNumber.serial(rawNo)) cityCode + rawNo.drop(4) else ""
             }
+            // Shared 4880 prefixes do not replace the raw CU number or the card kind.
+            val dualSerialDisplay=if((cityCode=="3100" || cityCode=="3220") &&
+                CuFaceNumber.serial(rawNo) && rawNo.startsWith("4880")) cityCode+rawNo.drop(4) else ""
             val mismatchedPrefix=CuFaceNumber.city(cityCode) && CuFaceNumber.serial(rawNo) && !rawNo.startsWith(cityCode)
             val rawOnly=display.isEmpty() && face.isEmpty() && rawNo.isNotEmpty()
             val number=display.ifEmpty { if(rawOnly) rawNo else "—" }
             val faceReason=when {
                 face.isNotEmpty() -> ""
-                conflict -> "住建部发卡城市信息不一致，无法计算卡面卡号。"
                 rawNo.isEmpty() -> "本次未读到有效的应用序列号。"
                 jinhuaUnprinted -> JINHUA_CARD_FACE_REASON
                 sh && !issue.shanghai -> "本次未核实上海发卡信息，无法计算卡面卡号。"
-                issuedCity.isEmpty() && issuer!="A000" -> "本次未核实发卡城市，无法计算卡面卡号。"
+                issuedCity.isEmpty() && issuer!="A000" -> if (yiwuKindSerial) "已识别发卡地区为义乌，但未能核实发卡信息，无法计算卡面卡号。" else "本次未核实发卡城市，无法计算卡面卡号。"
                 isJinhua && !rawNo.startsWith("3210") -> "暂不支持识别这类金华卡的卡面卡号。"
                 else -> "本次读到的数据未命中该城市或卡种的卡面卡号规则。"
             }
@@ -198,15 +202,11 @@ data class CityUnionInfo(
                 else -> city+"充值渠道暂未收录"
             }
             // Prefer the actual public file; never use MF or the TU wallet for these fields.
-            val fileSerial=file.part(12,20)
-            val mixed=CuFaceNumber.serial(serial) && CuFaceNumber.serial(fileSerial) && serial!=fileSerial
-            val publicInfo=if(!conflict && !mixed) {
-                listOf(file,selected).firstOrNull { validBasic(it) && Regex("[0-9A-F]{60}").matches(it) }.orEmpty()
-            } else ""
+            val publicInfo=listOf(file,selected).firstOrNull { validBasic(it) }.orEmpty()
             val readIssuer=cuPublicIssuer(selected,file,if(issueLinked) mf else "")
-            val shownRegion=if(conflict) "未核实" else issuingRegion(cityCode,city.orEmpty())
+            val shownRegion=issuingRegion(cityCode,city.orEmpty())
             val enabled=publicInfo.part(8,9)
-            val publicMissing=if(conflict || mixed || (publicInfo.isEmpty() && (file.isNotEmpty() || selected.isNotEmpty())))
+            val publicMissing=if(publicInfo.isEmpty() && (file.isNotEmpty() || selected.isNotEmpty()))
                 "未核实" else detailReadStatus(publicReply)
             val dates=if(publicInfo.isEmpty()) WalletDates(publicMissing,publicMissing) else walletDates(publicInfo,20,24)
             // Reuse the successful 15-byte 8050 response already used for overdraft.
@@ -221,15 +221,15 @@ data class CityUnionInfo(
             return CityUnionInfo(number,kind,amount(balance,"",init).let { if(it=="—") detailReadStatus(balance) else it },displayBrand,iin,note,tj || (isJinhua && iin==null),cityCode,
                 numberIsRaw=rawOnly,faceNumber=face,
                 cityTitle=cuCityTitle(cityCode,city.orEmpty()),hasMfDirectory=issueLinked,standardNumber=display,faceNumberReason=faceReason,jinhuaUnprinted=jinhuaUnprinted,
-                issueDate=if(issueConflict.isEmpty()) dates.issue else "未核实",
-                expiryDate=if(expiryConflict.isEmpty()) dates.expiry else "未核实",
+                issueDate=dates.issue,expiryDate=dates.expiry,
                 issueDateConflict=issueConflict,expiryDateConflict=expiryConflict,
                 cardStatus=when(enabled) { "" -> publicMissing; "FF" -> enabled; "01" -> "01(已启用)"; "00" -> "00(未启用)"
                     else -> enabled },
                 interchangeId=cuInterchangeText(publicInfo.part(10,12)).ifEmpty { publicMissing },
                 issuerDisplay=readIssuer,regionDisplay=shownRegion,
                 keyVersion=purchase.part(9,10).ifEmpty { detailReadStatus(init) },
-                algorithmMark=TransitName.algorithmMark(algorithm) ?: detailReadStatus(init))
+                algorithmMark=TransitName.algorithmMark(algorithm) ?: detailReadStatus(init),
+                dualSerialDisplay=dualSerialDisplay)
         }
     }
 }
@@ -250,9 +250,8 @@ internal fun lingnanCityTitle(place:String)=localCuCityTitle(lingnanCities[place
 // CU public application data starts with two bytes each for issuer and issuing city.
 internal fun cuPublicIssuer(selected:String,file:String,matchedMf:String=""):String {
     val fromPublic=listOf(file,selected).filter { CityUnionInfo.validBasic(it) }.map { it.part(0,2) }
-        .filter { Regex("[0-9A-F]{4}").matches(it) && it.valid() }.distinct()
-    if(fromPublic.size>1) return "未核实"
-    val value=fromPublic.singleOrNull().orEmpty().ifEmpty { matchedMf.part(0,2) }
+        .filter { Regex("[0-9A-F]{4}").matches(it) && it.valid() }
+    val value=fromPublic.firstOrNull().orEmpty().ifEmpty { matchedMf.part(0,2) }
     return if(value.length==4 && value.valid()) "$value(未核实)" else ""
 }
 internal fun issuingRegion(code:String,name:String):String = when {
@@ -266,11 +265,9 @@ internal fun regionFromCityTitle(title:String):String {
 }
 internal fun localPublicRegion(file:String,selected:String,expectedTitle:String):List<String> {
     val expected=Regex("^\\(([0-9]{4})\\)").find(expectedTitle)?.groupValues?.get(1) ?: return emptyList()
-    val candidates=listOf(file,selected).filter { CityUnionInfo.validBasic(it) }
-    val good=candidates.filter { it.part(2,4)==expected && CuFaceNumber.serial(it.part(12,20)) }
-    if(good.isEmpty()) return emptyList()
-    if(candidates.any { CuFaceNumber.city(it.part(2,4)) && it.part(2,4)!=expected } ||
-        good.map { it.part(12,20) }.distinct().size>1) return listOf("未核实","","未核实")
-    val shown=cuPublicIssuer(good.getOrElse(1){""},good[0])
-    return listOf(shown,"",regionFromCityTitle(expectedTitle))
+    val primary=listOf(file,selected).firstOrNull { CityUnionInfo.validBasic(it) } ?: return emptyList()
+    val city=primary.part(2,4)
+    if(city!=expected) return if(CuFaceNumber.city(city)) listOf("未核实","","未核实") else emptyList()
+    if(!CuFaceNumber.serial(primary.part(12,20))) return emptyList()
+    return listOf(cuPublicIssuer("",primary),"",regionFromCityTitle(expectedTitle))
 }

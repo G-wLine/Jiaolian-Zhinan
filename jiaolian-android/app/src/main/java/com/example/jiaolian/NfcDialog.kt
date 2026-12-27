@@ -42,12 +42,13 @@ class NfcDialog(
     private lateinit var faceToggle: TextView
     private lateinit var numberToggle: TextView
     private lateinit var moreButton: TextView
-    private var showMoreInfo=false
-    private val moreRows=listOf("卡片制造","芯片制造","应用目录","密钥版本","算法启用","卡种类型","互通卡种","发卡机构","发卡地区")
+    private val moreRows=listOf("卡片厂商","芯片厂商","应用目录","密钥版本","算法启用","卡种类型","互通卡种","发卡机构","发卡地区")
     val needsResultMeasure get()=resultTop==null && !resultLayoutPending
     private var layoutVariants: List<FoundInfo> = emptyList()
+    private var readVariants: List<FoundInfo> = emptyList()
+    private var captureInformation:(()->TripCardPack.Snapshot)?=null
     private var shownInfo: FoundInfo? = null
-    private var withdrawnBadge: android.widget.TextView? = null
+    private var networkBadge: android.widget.TextView? = null
     private var expiredBadge: android.widget.TextView? = null
     private lateinit var viewMatchesBtn: android.widget.TextView
     private lateinit var fInput: android.widget.EditText
@@ -170,28 +171,27 @@ class NfcDialog(
                 topMargin=Ui.rpx(8f)
             }
         })
-        val foundHeading=LinearLayout(ctx).apply {
+        fun resultHeading(title:String)=LinearLayout(ctx).apply {
             orientation=LinearLayout.HORIZONTAL
             gravity=Gravity.CENTER_VERTICAL
-            minimumHeight=Ui.rpx(44f)
+            minimumHeight=Ui.rpx(48f)
             layoutParams=LinearLayout.LayoutParams(-1,-2).apply { topMargin=Ui.rpx(16f) }
+            addView(View(ctx),LinearLayout.LayoutParams(0,1,1f))
+            addView(Ui.text(ctx,title,32f,Color.parseColor("#202124"),true).apply {
+                gravity=Gravity.CENTER
+                setSingleLine(true)
+            },LinearLayout.LayoutParams(-2,-2))
+            addView(Ui.text(ctx,"重新读取",21f,Ui.BLUE,true).apply {
+                gravity=Gravity.END or Gravity.CENTER_VERTICAL
+                minimumHeight=Ui.rpx(48f)
+                setSingleLine(true)
+                setOnClickListener {
+                    // The first tap switches to scanning synchronously, so queued taps cannot start another read.
+                    if(scanningView.visibility!=View.VISIBLE)showScanning()
+                }
+            },LinearLayout.LayoutParams(0,-2,1f))
         }
-        // Keep the heading centered even when the right-side button changes text.
-        foundHeading.addView(View(ctx),LinearLayout.LayoutParams(0,1,1f))
-        foundHeading.addView(Ui.text(ctx,"读取成功",32f,Color.parseColor("#202124"),true).apply {
-            gravity=Gravity.CENTER
-        },LinearLayout.LayoutParams(-2,-2))
-        val foundHeadingRight=FrameLayout(ctx).apply { layoutParams=LinearLayout.LayoutParams(0,-2,1f) }
-        moreButton=Ui.text(ctx,"显示更多信息",21f,Ui.BLUE,true).apply {
-            layoutParams=FrameLayout.LayoutParams(-1,-2,Gravity.END or Gravity.CENTER_VERTICAL)
-            gravity=Gravity.END or Gravity.CENTER_VERTICAL
-            minimumHeight=Ui.rpx(44f)
-            setPadding(Ui.rpx(8f),0,0,0)
-            visibility=View.GONE
-        }
-        foundHeadingRight.addView(moreButton)
-        foundHeading.addView(foundHeadingRight)
-        foundView.addView(foundHeading)
+        foundView.addView(resultHeading("读取成功"))
         val infoBox = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             background = Ui.rounded(Color.parseColor("#f8f9fa"), 12f)
@@ -226,13 +226,10 @@ class NfcDialog(
                     Ui.margins(this, Ui.rpx(10f), 0, 0, 0)
                 }
                 row.addView(expiredBadge, row.indexOfChild(faceToggle))
-                withdrawnBadge=Ui.text(ctx,"已退网？",20f,Color.parseColor("#d93025"),true).apply {
+                networkBadge=Ui.text(ctx,"",20f,Color.parseColor("#d93025"),true).apply {
                     visibility=View.GONE
-                    setOnClickListener {
-                        AlertDialog.Builder(ctx).setMessage("请注意长春城联已退网").setPositiveButton("知道了",null).show()
-                    }
                 }
-                row.addView(withdrawnBadge,row.indexOfChild(faceToggle))
+                row.addView(networkBadge,row.indexOfChild(faceToggle))
             }
             if (idx != 0) infoBox.addView(View(ctx).apply {
                 setBackgroundColor(Color.parseColor("#eceff1"))
@@ -264,13 +261,25 @@ class NfcDialog(
                 else if (onMatchCardNo(v)) dismiss()
             }
         }
-        viewMatchesBtn = Ui.text(ctx, "查看匹配渠道", 26f, Color.WHITE, true).apply {
+        val foundActions=LinearLayout(ctx).apply {
+            orientation=LinearLayout.HORIZONTAL
+            layoutParams=LinearLayout.LayoutParams(-1,-2).apply { topMargin=Ui.rpx(24f) }
+        }
+        moreButton=Ui.text(ctx,"显示更多信息",24f,Ui.BLUE,true).apply {
+            gravity=Gravity.CENTER
+            background=Ui.rounded(Color.parseColor("#EEF4FC"),12f)
+            setSingleLine(true)
+            setPadding(Ui.rpx(4f),Ui.rpx(20f),Ui.rpx(4f),Ui.rpx(20f))
+        }
+        foundActions.addView(moreButton,LinearLayout.LayoutParams(0,-2,1f).apply { marginEnd=Ui.rpx(12f) })
+        viewMatchesBtn = Ui.text(ctx, "查看匹配渠道", 24f, Color.WHITE, true).apply {
             background = Ui.rounded(Ui.BLUE, 12f); gravity = Gravity.CENTER
-            setPadding(Ui.rpx(24f), Ui.rpx(20f), Ui.rpx(24f), Ui.rpx(20f))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(24f) }
+            setSingleLine(true)
+            setPadding(Ui.rpx(4f),Ui.rpx(20f),Ui.rpx(4f),Ui.rpx(20f))
             setOnClickListener { onViewMatches(); dismiss() }
         }
-        foundView.addView(viewMatchesBtn)
+        foundActions.addView(viewMatchesBtn,LinearLayout.LayoutParams(0,-2,1f))
+        foundView.addView(foundActions)
         foundView.addView(Ui.text(ctx, "关闭", 26f, Color.parseColor("#9aa0a6")).apply {
             gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(16f) }
             setOnClickListener { dismiss() }
@@ -279,7 +288,7 @@ class NfcDialog(
             gravity = Gravity.CENTER; visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(12f) }
             setOnClickListener {
-                val log = ReadLog.view(intentLogText)
+                val log = ReadLog.view(intentLogText,full=true)
                 val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#1a1a1a")); setPadding(Ui.rpx(24f), Ui.rpx(16f), Ui.rpx(24f), Ui.rpx(16f)) }
                 val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
                 head.addView(Ui.text(ctx, "APDU 记录(${log.count} 项)", 24f, Color.parseColor("#ffffff"), true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
@@ -293,7 +302,7 @@ class NfcDialog(
                     setOnClickListener {
                         AlertDialog.Builder(ctx)
                             .setTitle("分享读卡日志")
-                            .setMessage("日志可能包含卡号等卡片信息。请确认接收对象，或先取消并长按复制需要的片段。")
+                            .setMessage("日志可能包含完整卡号、社保信息、交易时间、金额、终端和行程。请确认接收对象，或先取消并长按复制需要的片段。")
                             .setNegativeButton("取消", null)
                             .setPositiveButton("继续分享") { _, _ ->
                                 val send=Intent(Intent.ACTION_SEND).apply {
@@ -308,7 +317,7 @@ class NfcDialog(
                 head.addView(copyBtn)
                 head.addView(shareBtn)
                 box.addView(head)
-                box.addView(Ui.text(ctx, "长按日志可选字复制", 20f, Color.parseColor("#9aa0a6")).apply { setPadding(0, Ui.rpx(6f), 0, Ui.rpx(4f)) })
+                box.addView(Ui.text(ctx, "含完整卡片信息和交易记录，请谨慎分享。长按可选字复制", 20f, Color.parseColor("#9aa0a6")).apply { setPadding(0, Ui.rpx(6f), 0, Ui.rpx(4f)) })
                 val scroller = ScrollView(ctx).apply { setBackgroundColor(Color.parseColor("#1a1a1a")) }
                 val body=SpannableStringBuilder()
                 fun addText(value:String,color:String) {
@@ -349,9 +358,7 @@ class NfcDialog(
             background = Ui.rounded(Color.parseColor("#e65100"), 100f); gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(Ui.rpx(120f), Ui.rpx(120f)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = Ui.rpx(8f) }
         })
-        errorView.addView(Ui.text(ctx, "无法读取卡片", 32f, Color.parseColor("#202124"), true).apply {
-            gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(16f) }
-        })
+        errorView.addView(resultHeading("无法读取卡片"),0)
         // nfcError 动态描述（超时/非交联不同）
         eMsgTitle = Ui.text(ctx, "无法读取交联应用", 24f, Color.parseColor("#5f6368")).apply {
             gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(16f) }
@@ -363,12 +370,6 @@ class NfcDialog(
         errorView.addView(eMsg)
         errorView.addView(fInput)
         errorView.addView(fMatchBtn)
-        errorView.addView(Ui.text(ctx, "重新读取", 26f, Color.WHITE, true).apply {
-            background = Ui.rounded(Ui.BLUE, 12f); gravity = Gravity.CENTER
-            setPadding(Ui.rpx(24f), Ui.rpx(20f), Ui.rpx(24f), Ui.rpx(20f))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(12f) }
-            setOnClickListener { showScanning() }
-        })
         errorView.addView(Ui.text(ctx, "关闭", 26f, Color.parseColor("#9aa0a6")).apply {
             gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(16f) }
             setOnClickListener { dismiss() }
@@ -441,22 +442,22 @@ class NfcDialog(
         resultEpoch++
         resultTop=null
         resultLayoutPending=false
-        showMoreInfo=ctx.getSharedPreferences("display",Context.MODE_PRIVATE).getBoolean("readExpanded",false)
         layoutVariants=emptyList()
+        readVariants=emptyList()
+        captureInformation=null
         shownInfo=null
         resultFrame.alpha=1f
     }
 
-    private fun updateMoreRows(expandedForMeasure:Boolean=false) {
-        moreButton.text=if(showMoreInfo) "隐藏更多信息" else "显示更多信息"
+    private fun hideFullCardFields() {
         for(key in moreRows) {
             val row=fRows.getValue(key).first
-            row.visibility=if(showMoreInfo || expandedForMeasure) View.VISIBLE else View.GONE
-            (row.tag as? View)?.visibility=row.visibility
+            row.visibility=View.GONE
+            (row.tag as? View)?.visibility=View.GONE
         }
     }
 
-    /** Measure the full, expanded result without drawing it. Keep that centered top on collapse. */
+    /** Measure the compact result across the applications available on this card. */
     private fun refreshLayout(resetScroll:Boolean=true) {
         val panel=panelRef ?: return
         val found=foundView.visibility==View.VISIBLE
@@ -508,10 +509,9 @@ class NfcDialog(
                         renderFound(original)
                     } else resultTop=insetTop
                     layoutVariants=emptyList()
-                    updateMoreRows()
                     resultFrame.alpha=1f
                     refreshLayout(resetScroll=false)
-                    // Skip this frame: its measured positions still include the expanded rows.
+                    // Skip this frame, which still uses the pre-anchor positions.
                     return false
                 }
             })
@@ -530,7 +530,18 @@ class NfcDialog(
         showScanning()
     }
 
+    internal fun previewBack(progress: Float, edge: Float) {
+        // Preview the underlying app without cancelling the NFC read or changing its state.
+        mask.alpha = 1f - .72f * progress
+        for (i in 0 until mask.childCount) mask.getChildAt(i).apply {
+            translationX = mask.width * .15f * progress * edge
+            scaleX = 1f - .06f * progress
+            scaleY = scaleX
+        }
+    }
+
     fun dismiss() {
+        previewBack(0f, 1f)
         resetResultAnchor()
         pulses.forEach { it.cancel() }
         setProgress(0)
@@ -569,6 +580,8 @@ class NfcDialog(
     /** 成功态：所有应用共用固定顺序，展开项排在备注上方。 */
     fun showFound(info: FoundInfo, candidates:List<FoundInfo> = emptyList()) {
         if(needsResultMeasure) layoutVariants=candidates
+        if(candidates.isNotEmpty() || readVariants.isEmpty())readVariants=(listOf(info)+candidates).distinctBy { it.page.id }
+        else readVariants=readVariants.map { if(it.page==info.page)info else it }
         shownInfo=info
         renderFound(info)
         refreshLayout()
@@ -585,32 +598,33 @@ class NfcDialog(
         val label=title.first.getChildAt(0) as TextView
         val prefs=ctx.getSharedPreferences("display",Context.MODE_PRIVATE)
         val isTransit=info.page==CardPage.TRANSIT
-        val canToggleName=if(isTransit) info.face.isNotBlank() else info.cityTitle.isNotBlank()
+        val red=Color.parseColor("#d93025")
+        fun issue(prefix:String)=info.problems.any { it.startsWith(prefix) }
+        fun mark(label:String) { fRows.getValue(label).second.setTextColor(red) }
         val namePreference=if(isTransit) "cardFace" else "localCardName"
-        var showAlternate=canToggleName && prefs.getBoolean(namePreference,false)
+        val primaryName=displayText(if(isTransit)info.cardName else info.cityTitle.substringAfter(')',info.cityTitle).ifBlank { info.cardName })
+        val faceName=displayText(if(isTransit)info.face else info.cardName)
+        val displayNames=TripCardPack.Names(primaryName,faceName)
+        var showAlternate=prefs.getBoolean(namePreference,false)
         fun renderTitle() {
-            label.text=if(showAlternate) "卡面名称" else "卡片名称"
-            val shown=if(isTransit) {
-                if(showAlternate) info.face else info.cardName
-            } else {
-                if(showAlternate || !canToggleName) info.cardName else info.cityTitle.substringAfter(')',info.cityTitle)
-            }
-            title.second.text=displayText(shown).ifBlank { "—" }
+            val chosen=displayNames.copy(alternate=showAlternate)
+            label.text=chosen.label()
+            title.second.text=chosen.value().ifBlank { "—" }
             faceToggle.contentDescription=if(isTransit) "切换卡片名称与卡面名称" else "切换城市名称与卡面名称"
         }
-        faceToggle.visibility=if(canToggleName) View.VISIBLE else View.GONE
+        faceToggle.visibility=View.VISIBLE
         renderTitle()
         faceToggle.setOnClickListener {
             showAlternate=!showAlternate
             prefs.edit().putBoolean(namePreference,showAlternate).apply()
             renderTitle()
         }
-        setRow("卡片制造",info.cardMaker)
-        setRow("芯片制造",info.chipMaker)
+        setRow("卡片厂商",CardManufacturers.display(info.cardMaker))
+        setRow("芯片厂商",CardManufacturers.display(info.chipMaker))
         setRow("应用目录",info.ppse)
         if(info.ppseSegments.isNotEmpty()) {
             val marked=android.text.SpannableStringBuilder()
-            info.ppseSegments.forEachIndexed { i, (message, tone) ->
+            info.ppseSegments.distinctBy { it.first }.forEachIndexed { i, (message, tone) ->
                 if(i>0) marked.append('\n')
                 val start=marked.length
                 marked.append(message)
@@ -635,6 +649,7 @@ class NfcDialog(
             (cardNumberRow.first.getChildAt(0) as TextView).text =
                 if(showFaceNumber) "卡面卡号" else info.numberLabel
             setRow("卡序列号",if(showFaceNumber) info.faceNumber else info.cardNo)
+            if(issue("卡号") || issue("15长度") || issue("9F0C长度")) mark("卡序列号")
             numberToggle.contentDescription=if(!canToggleNumber) "查看不能切换的原因"
                 else if(showFaceNumber) "切换到卡序列号" else "切换到卡面卡号"
         }
@@ -652,6 +667,7 @@ class NfcDialog(
         }
         renderNumber()
         setRow("密钥版本", info.algorithm)
+        if(isTransit && info.algorithm.endsWith("(未知)")) mark("密钥版本")
         setRow("有效期","")
         val validity=fRows.getValue("有效期").second
         val range=android.text.SpannableStringBuilder()
@@ -674,48 +690,86 @@ class NfcDialog(
                 },help,range.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
-        appendDate(info.issueDate,info.issueDateConflict)
+        appendDate(info.issueDate,info.issueDateConflict,issue("启用日期"))
         range.append("-")
-        appendDate(info.expiryDate,info.expiryDateConflict,info.expired)
+        appendDate(info.expiryDate,info.expiryDateConflict,info.expired || issue("到期日期"))
         val showHelp=info.issueDateConflict.isNotEmpty() || info.expiryDateConflict.isNotEmpty()
         validity.movementMethod=if(showHelp) android.text.method.LinkMovementMethod.getInstance() else null
         validity.text=range
-        withdrawnBadge?.visibility=if(info.withdrawn) View.VISIBLE else View.GONE
+        networkBadge?.apply {
+            visibility=if(info.networkStatus in setOf("已退网","未入网")) View.VISIBLE else View.GONE
+            text=info.networkStatus+"？"
+            setOnClickListener {
+                AlertDialog.Builder(ctx).setMessage("请注意"+info.networkName+info.networkStatus)
+                    .setPositiveButton("知道了",null).show()
+            }
+        }
         expiredBadge?.visibility=if(info.expired) View.VISIBLE else View.GONE
         fun tint(value:String,ok:String,red:String?=null):Int? {
             val code=value.substringBefore("(")
             if(!isTransit || code.length!=ok.length || !Regex("[0-9A-F]+").matches(code) || code==ok) return null
             return Color.parseColor(if(red==null || red==code) "#d93025" else "#DBA100")
         }
-        setPair("算法启用",info.df69,info.cardStatus,if(!isTransit && info.df69.endsWith("(异常)")) Color.parseColor("#d93025") else tint(info.df69,"00"))
+        setPair("算法启用",info.df69,info.cardStatus,if(issue("8050") || info.df69.endsWith("(异常)")) red else tint(info.df69,"00"),
+            if(issue("启用标识")) red else tint(info.cardStatus,"01"))
         setRow("卡种类型",info.cardType)
         setRow("互通卡种",info.interchange)
         tint(info.cardType,"01","00")?.let { fRows.getValue("卡种类型").second.setTextColor(it) }
         if(!info.managementError) tint(info.interchange,"0001","0000")?.let { fRows.getValue("互通卡种").second.setTextColor(it) }
+        if(issue("17长度")) { mark("卡种类型"); mark("互通卡种") }
         setRow("发卡机构",info.transitCodes.getOrNull(0).orEmpty())
-        if(isTransit) setPair("发卡地区",info.transitCodes.getOrNull(1).orEmpty(),info.transitCodes.getOrNull(2).orEmpty())
+        if(issue("机构代码")) mark("发卡机构")
+        if(isTransit) setPair("发卡地区",info.transitCodes.getOrNull(1).orEmpty(),info.transitCodes.getOrNull(2).orEmpty(),
+            if(info.provinceError) red else null,if(info.cityError) red else null)
         else setRow("发卡地区",info.transitCodes.getOrNull(2).orEmpty())
         setRow("可用余额", info.balance)
-        if(info.trips.isNotBlank()){
-            val (balanceRow,balanceText)=fRows.getValue("可用余额")
-            balanceText.append("   记录 ›")
-            balanceText.setTextColor(Ui.BLUE)
-            balanceRow.setOnClickListener {
-                AlertDialog.Builder(ctx).setTitle("行程与交易记录")
-                    .setMessage(info.trips).setPositiveButton("关闭",null).show()
+        if(issue("余额")) mark("可用余额")
+        setRow("备注说明",info.remark.ifBlank { "仅供参考" })
+        hideFullCardFields()
+        captureInformation={
+            val fields=fRows.filterKeys { it!="其他应用" }.map { (key,pair)->
+                val fieldName=(pair.first.getChildAt(0) as TextView).text.toString()
+                val value=android.text.SpannedString(pair.second.text)
+                val colored=value.getSpans(0,value.length,android.text.style.ForegroundColorSpan::class.java).map {
+                    TripCardPack.Mark(value.getSpanStart(it),value.getSpanEnd(it),color=it.foregroundColor)
+                }
+                val dated=if(key=="有效期") {
+                    val reasons=listOf(info.issueDateConflict,info.expiryDateConflict).filter(String::isNotEmpty)
+                    value.getSpans(0,value.length,android.text.style.ClickableSpan::class.java)
+                        .sortedBy { value.getSpanStart(it) }.zip(reasons).map { (span,reason) ->
+                            TripCardPack.Mark(value.getSpanStart(span),value.getSpanEnd(span),help=reason)
+                        }
+                } else emptyList()
+                TripCardPack.Field(fieldName,value.toString(),pair.second.currentTextColor,colored+dated,key)
             }
+            TripCardPack.Snapshot(info.trips ?: TripHistory(),info.cardNo,info.tripIssuerName,
+                title.second.text.toString(),info.cardName,fields,displayNames.copy(alternate=showAlternate),
+                info.page,TripCardPack.NumberView(info.numberLabel,displayText(info.cardNo),displayText(info.faceNumber),
+                    showFaceNumber,info.faceNumberReason),
+                TripCardPack.TitleStatus(info.expired,info.networkStatus.takeIf { networkBadge?.visibility==View.VISIBLE }.orEmpty(),
+                    info.networkName+info.networkStatus),displayText(info.otherApps).takeUnless { it=="—" },info.exportAnomaly)
         }
-        moreButton.visibility=View.VISIBLE
         moreButton.setOnClickListener {
-            if(resultTop!=null) {
-                showMoreInfo=!showMoreInfo
-            prefs.edit().putBoolean("readExpanded",showMoreInfo).apply()
-                updateMoreRows()
-                refreshLayout(resetScroll=false)
+            val currentSnapshot=captureInformation?.invoke() ?: return@setOnClickListener
+            val current=shownInfo ?: info
+            val all=(readVariants+current).distinctBy { it.page.id }.mapNotNull { candidate ->
+                if(candidate.page==current.page) currentSnapshot else {
+                    renderFound(candidate)
+                    captureInformation?.invoke()
+                }
             }
+            renderFound(current)
+            TripDialog.showApplications(ctx,TripCardPack.Group(all,current.page.id),openCardInfo=true,
+                onAppSwitch={ page -> onSwitch(page) },
+                onAppNameToggle={ page,alternate ->
+                    prefs.edit().putBoolean(if(page==CardPage.TRANSIT) "cardFace" else "localCardName",alternate).apply()
+                    shownInfo?.takeIf { it.page==page }?.let(::renderFound)
+                },
+                onAppNumberToggle={ page,face ->
+                    prefs.edit().putBoolean(if(page.id=="mac") "macFaceNumber" else "cuFaceNumber",face).apply()
+                    shownInfo?.takeIf { it.page==page }?.let(::renderFound)
+                })
         }
-        updateMoreRows(expandedForMeasure=resultTop==null)
-        setRow("备注说明", info.remark,"无")
         fRows.values.forEach { (row, _) -> (row.tag as? View)?.visibility = row.visibility }
         fDesc.text = "按卡名和适用条件匹配到 "+info.matchCount+" 条充值渠道"
         viewMatchesBtn.visibility = View.VISIBLE
@@ -750,9 +804,23 @@ class NfcDialog(
     private fun showApps(info:FoundInfo) {
         val (row,tv)=fRows.getValue("其他应用")
         val text=android.text.SpannableStringBuilder()
+        fun appendLogo(res:Int) {
+            if(res==0) return
+            val icon=ctx.getDrawable(res) ?: return
+            val height=Ui.dp(14f)
+            val scale=minOf(height.toFloat()/icon.intrinsicHeight.coerceAtLeast(1),
+                Ui.dp(20f).toFloat()/icon.intrinsicWidth.coerceAtLeast(1))
+            icon.setBounds(0,0,(icon.intrinsicWidth*scale).toInt().coerceAtLeast(1),
+                (icon.intrinsicHeight*scale).toInt().coerceAtLeast(1))
+            val pos=text.length
+            text.append("\uFFFC\u00a0")
+            text.setSpan(android.text.style.ImageSpan(icon,android.text.style.DynamicDrawableSpan.ALIGN_BASELINE),
+                pos,pos+1,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         for(page in info.alternatives) {
             if(text.isNotEmpty()) text.append("   ")
             val from=text.length
+            appendLogo(CardStandards.forApplication(page))
             text.append(displayText(page.label).replace(" ","\u00a0")).append("\u00a0›")
             text.setSpan(object:android.text.style.ClickableSpan(){
                 override fun onClick(widget:View) { onSwitch(page) }
@@ -761,7 +829,12 @@ class NfcDialog(
         }
         if(info.otherApps.isNotBlank() && info.otherApps!="无") {
             if(text.isNotEmpty()) text.append("   ")
-            text.append(displayText(info.otherApps))
+            val names=displayText(info.otherApps).split('、')
+            names.forEachIndexed { index, name ->
+                if(index>0) text.append('、')
+                appendLogo(CardStandards.forDetectedName(name))
+                text.append(name)
+            }
         }
         if(text.isEmpty()) text.append("未读到")
         tv.movementMethod=if(info.alternatives.isEmpty()) null else android.text.method.LinkMovementMethod.getInstance()
@@ -799,7 +872,7 @@ class NfcDialog(
     fun showSimpleMessage(msg: String) = showError(msg)
 
     data class FoundInfo(
-        val trips:String="", val face:String="", val ppse:String="—", val managementError:Boolean=false,
+        val trips:TripHistory?=null, val face:String="", val ppse:String="—", val managementError:Boolean=false,
         val cardName: String = "", val algorithm: String = "", val df69: String = "",
         val otherApps: String = "无", val cardStatus: String = "", val cardNo: String = "",
         val issueDate: String = "", val expiryDate: String = "", val interchange: String = "",
@@ -807,10 +880,12 @@ class NfcDialog(
         val matchCount: Int = 0, val channelsUnlisted: Boolean = false, val printed:Boolean=false,
         val page: CardPage = CardPage.TRANSIT, val balance: String = "",
         val alternatives: List<CardPage> = emptyList(), val apduLog: String = "", val devMode: Boolean = false,
-        val expired: Boolean = false, val withdrawn:Boolean=false, val numberLabel: String = "卡序列号", val interchangeLabel:String="互通卡种", val ppseSegments: List<Pair<String,String>> = emptyList(),
+        val expired: Boolean = false, val networkStatus:String="", val networkName:String="",
+        val problems:Set<String> = emptySet(), val provinceError:Boolean=false, val cityError:Boolean=false, val numberLabel: String = "卡序列号", val interchangeLabel:String="互通卡种", val ppseSegments: List<Pair<String,String>> = emptyList(),
         val faceNumber:String="", val cityTitle:String="", val ownDirectories:List<String> = emptyList(),
         val cardMaker:String="未知", val chipMaker:String="未知", val faceNumberReason:String="",
         val issueDateConflict:String="", val expiryDateConflict:String="",
-        val transitCodes:List<String> = emptyList()
+        val transitCodes:List<String> = emptyList(), val tripIssuerName:String="",
+        val exportAnomaly:TripCardAnomaly?=null
     )
 }

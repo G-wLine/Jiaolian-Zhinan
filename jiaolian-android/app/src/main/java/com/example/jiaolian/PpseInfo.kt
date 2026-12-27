@@ -87,11 +87,11 @@ internal class PpseInfo(response:String, entrySw:String, private val listed:List
                 val sw=status[aid] ?: continue
                 val item=names[aid]?.let { "$it（$aid）" } ?: aid
                 if(fake(aid)) extraAids.add("$item SELECT $sw")
-                else if(sw!="9000") errors.add("$item 选择失败（$sw）")
+                else if(sw !in setOf("9000","ERR","受限","未探测")) errors.add("$item 选择失败（$sw）")
             }
         } else if(transit && entrySw in absent) {
             errors.add(if(missingDirectory) "6A82(PPSE未找到)" else "PPSE不存在($entrySw)")
-        } else if(entrySw.isNotEmpty() && entrySw !in absent) {
+        } else if(entrySw.isNotEmpty() && entrySw !in absent && entrySw !in setOf("ERR","受限")) {
             errors.add("选择PPSE失败（$entrySw）")
         }
     }
@@ -109,8 +109,31 @@ internal class PpseInfo(response:String, entrySw:String, private val listed:List
         entrySw in absent -> "未提供（$entrySw）"
         else -> "未检测"
     }
+    // Detailed diagnostics remain available in the developer log.
+    private fun short(message:String)=when {
+        "缺少标签 87" in message -> "缺少应用优先级"
+        "缺少标签 50" in message -> "缺少应用名称"
+        "缺少标签 4F" in message -> "缺少应用标识"
+        "50 长度" in message -> "应用名称长度异常"
+        "4F 长度" in message -> "应用标识长度异常"
+        "87优先级" in message -> "应用优先级无效"
+        "9F2A" in message -> "内核信息异常"
+        "目录名" in message -> "目录名称错误"
+        "AID重复" in message -> "应用标识重复"
+        "重复" in message -> "目录字段重复"
+        "多出标签" in message -> "目录存在多余字段"
+        "缺少电子钱包" in message -> "缺少电子钱包"
+        "电子现金未列出" in message -> "目录漏列应用"
+        "选择PPSE失败" in message -> "目录读取失败"
+        "选择失败" in message -> "应用选择失败"
+        "PPSE未找到" in message -> "PPSE未找到"
+        "PPSE不存在" in message -> "未提供PPSE"
+        "缺少 61" in message -> "目录无应用条目"
+        "缺少标签" in message -> "目录字段缺失"
+        else -> "目录格式错误"
+    }
     val segments:List<Pair<String,String>> =
-        (errors.map { it to "error" } + listOf(extraText to "warn").filter { it.first.isNotEmpty() })
+        (errors.map(::short).distinct().map { it to "error" } + listOf("注意：目录存在不可用应用" to "warn").filter { extraText.isNotEmpty() })
             .ifEmpty { listOf(text to "") }
     val log="PPSE "+text+if(listed.isEmpty()) "" else " "+listed.joinToString("，") {
         it+" 优先级 "+(priorities[it] ?: "—")+" SELECT "+(status[it] ?: "未探测")

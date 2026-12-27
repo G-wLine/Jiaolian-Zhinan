@@ -3,7 +3,9 @@ package com.example.jiaolian
 /** 按本次选择的应用解释文件，不跨卡复用数据。 */
 data class LocalCard(val id:String, val name:String, val number:String, val printed:Boolean,
                      val type:String, val balance:String, val note:String, val iin:String?, val cityTitle:String="", val hasMfDirectory:Boolean=false, val aids:Set<String> = emptySet(),
-                     val issueDate:String="", val expiryDate:String="", val issuingCodes:List<String> = emptyList(), val walletSerial:String="")
+                     val issueDate:String="", val expiryDate:String="", val issuingCodes:List<String> = emptyList(), val walletSerial:String="",val trips:TripHistory?=null) {
+    val applicationName get()=if(id=="my") "天府通" else name
+}
 
 internal data class MacauNumberUi(val serial:String,val face:String,val reason:String)
 internal fun macauNumberUi(number:String,hasTransit:Boolean):MacauNumberUi {
@@ -32,7 +34,7 @@ internal class LocalWallets(private val send:(String,String)->String, private va
         private set
     val cards=linkedMapOf<String,LocalCard>()
     private fun query(cmd:String,label:String="地方卡文件"):String {
-        if(++attempts>80) return ""
+        if(!label.startsWith("交通记录") && ++attempts>100) return ""
         val r=send(cmd,label)
         return if(cmd.startsWith("00B0") && r.length==4 && r.startsWith("6C"))
             send(cmd.dropLast(2)+r.takeLast(2),label) else r
@@ -73,6 +75,10 @@ internal class LocalWallets(private val send:(String,String)->String, private va
             if(number.valid()) printed else prev?.printed==true,kind.ifBlank { prev?.type?:"—" },
             shown,note,iin.ifEmpty { null },cityTitle,usesMf && mfSelected && mf.isNotEmpty(),prev?.aids.orEmpty() + setOf(activeAid).filter { it.isNotEmpty() },
             dateFields.issue.ifEmpty { prev?.issueDate.orEmpty() },dateFields.expiry.ifEmpty { prev?.expiryDate.orEmpty() },sourceCodes)
+        if(id !in listOf("df","yz") && (id!="xm" || activeAid==CityUnionInfo.AID)){
+            val history=prev?.trips ?: runCatching { LocalTrips.read(id,::query) }.getOrNull()
+            if(history!=null)cards[id]=cards.getValue(id).copy(trips=history)
+        }
     }
     private fun named(id:String):String=query("00A40400%02X".format(id.length/2)+id+"00","选择地方应用")
     private val xiamen get()=mf.startsWith("4000") && Regex("801[0-9]{13}").matches(mf.part(20,28))
@@ -118,6 +124,7 @@ internal class LocalWallets(private val send:(String,String)->String, private va
                     base.isNotEmpty() || normal.isNotEmpty() || (raw.isNotEmpty() && raw!="FFFFFFFF") -> {
                         val init=query(NfcReader.INIT_PURCHASE,"住建部初始化取额度")
                         city=CityUnionInfo.parse(mf,base,normal,bal,init,sak,publicReply)
+                        city?.let { card->city=card.copy(trips=runCatching { LocalTrips.read(card.cityCode,::query) }.getOrNull()) }
                     }
                 }
             }
@@ -137,7 +144,7 @@ internal class LocalWallets(private val send:(String,String)->String, private va
             Regex("SUXIN\\.DDF0[1-5]").matches(title) && "szsu" !in cards -> {
                 val v=if(b.length>=56) b else file(21)
                 save("szsu",if(v.length>=56) v.part(0,8) else "",true,balance("805C000104"),
-                    type(v.part(8,9),mapOf("C4" to "平江区学生票")))
+                    type(v.part(8,9),mapOf("C4" to "平江区学生票")),dateFields=walletDates(v,20,24))
             }
             Regex("MOT\\.INTERCITY0[1-5]").matches(title) && "cz" !in cards -> {
                 val v=if(b.length==60) b else file(21)
@@ -174,8 +181,8 @@ internal class LocalWallets(private val send:(String,String)->String, private va
         if(ids.isEmpty() || ids.length%6!=0) return
         val list=ids.chunked(6)
         val yz="085A59" in list
-        if(!yz && list.none { it in setOf("020000","084A4E","084A5A","004A4E","004A5A") }) return
-        for(app in listOf("010000","085A59","084A4E","084A5A","004A4E","004A5A","020000")){
+        if(!yz && list.none { it in setOf("020000","030000","040000","060000","080000","535542","084A4E","084A5A","004A4E","004A5A") }) return
+        for(app in listOf("010000","085A59","084A4E","084A5A","004A4E","004A5A","020000","030000","040000","060000","080000","535542")){
             if(app !in list || !query("905A000003"+app+"00","交通卡应用").endsWith("9100")) continue
             desfireWallet(yz)
             if("yz" in cards || "df" in cards) return
@@ -217,38 +224,53 @@ internal class LocalWallets(private val send:(String,String)->String, private va
         val unknown=cardNo.isEmpty() && !other && cards.isEmpty() && city==null
         val hint=cardNo.take(8)
         val sichuan=hint in setOf("31047808","31047800")
-        if(!mfSelected){if(unknown || hint in setOf("31048300","31048301")) desfire();return}
+        if(!mfSelected && !sichuan){if(unknown || hint in setOf("31048300","31048301")) desfire();return}
         if(!unknown && !sichuan && hint !in setOf("31051700","31048300","31049600","31051400") && mf.isEmpty()) return
-        if(!query(master).endsWith("9000")) return
+        val root=query(master)
+        if(!root.endsWith("9000")) return
+        val namedRoot=CardSignals.fidAid(root)=="D156000015CCECB8AECDA8BFA8"
         val bj=if(unknown || hint=="31051700") file(4) else ""
         val cd=file(21)
         val serial=cd.part(20,28)
         val possible=digits(serial) && dates(cd,31,31)
-        if(possible || sichuan){
-            for(aid in listOf("D156000015B9ABB9B2D3A6D3C3","D156000015D4C2C6B1D3A6D3C3","D156000015D0D0D2B5D3A6D3C3")){
-                if(named(aid).endsWith("9000")) break
+        var namedWallet=""
+        if(possible || sichuan || namedRoot){
+            for(aid in listOf("D156000015B9ABB9B2D3A6D3C3","D156000015D4C2C6B1D3A6D3C3","D156000015D0D0D2B5D3A6D3C3","D156000015BDF0C8DAD3A6D3C3")){
+                if(named(aid).endsWith("9000")) {namedWallet=aid;break}
             }
             if(!query(master).endsWith("9000")) return
         }
-        for(i in 1..(if(possible || unknown) 5 else 1)){
+        var secondary=""
+        val tft=possible || sichuan || namedRoot || namedWallet.isNotEmpty()
+        for(i in 1..(if(tft || unknown) 5 else 1)){
+            if(tft && !query(master,"天府通复选 MF").endsWith("9000")) continue
             val selected=select("100"+i)
             if(!selected.endsWith("9000")) continue
             val id=CardSignals.fidAid(selected)
             if(id.startsWith("A000000632") || id.startsWith("A000000003869807")) continue
             if(id.isNotEmpty()){
                 application(selected,id)
-                if(!id.startsWith("D156000015")) continue
+                if(!id.startsWith("D156000015") && !namedRoot) continue
             }
             val d=file(21)
-            if(possible && serial==d.part(12,20) && cd.part(31,35)==d.part(20,24)){
-                if(i!=1) continue // 次钱包、月票不覆盖主钱包
+            val linked=possible && serial==d.part(12,20) && cd.part(31,35)==d.part(20,24)
+            val explicit=namedRoot || listOf("B9ABB9B2","D4C2C6B1","D0D0D2B5","BDF0C8DA").any { id=="D156000015"+it+"D3A6D3C3" }
+            if(linked || (explicit && digits(d.part(12,20)) && dates(d,20,24))){
+                if(i!=1){if(secondary.isEmpty()) secondary=d;continue}
+                val walletSerial=d.part(12,20)
                 val my=cd.part(2,4)=="6210" && d.part(2,4)=="6210"
                 val prefix=cd.part(29,31)
                 val number=prefix+d.part(16,20)
                 val face=my && digits(prefix) && digits(number) && prefix==file(20).part(28,30)
-                save(if(my) "my" else "cd",if(face) number else serial,face,balance(),usesMf=true,dateFields=walletDates(d,20,24))
+                save(if(my) "my" else "cd",if(face) number else walletSerial,face,balance(),usesMf=true,dateFields=walletDates(d,20,24))
                 val key=if(my) "my" else "cd"
-                cards[key]?.let { cards[key]=it.copy(walletSerial=serial) }
+                cards[key]?.let { card->
+                    val passes=if(query(master,"天府通复选 MF").endsWith("9000") && select("1002").endsWith("9000")){
+                        val account=file(21)
+                        if(account.part(12,20)==walletSerial && dates(account,20,24)) balance().toLongOrNull(16)?.takeIf { it<65535 } else null
+                    }else null
+                    cards[key]=card.copy(walletSerial=walletSerial,note=card.note+(passes?.let { "\n次卡余额 "+it+" 次" } ?: ""))
+                }
                 return
             }
             if(i!=1) continue
@@ -257,6 +279,12 @@ internal class LocalWallets(private val send:(String,String)->String, private va
             }else if(dates(bj,24,28) && bj.part(0,8).valid()){
                 save("bj",bj.part(0,8),false,balance(),usesMf=true,dateFields=walletDates(bj,24,28))
             }
+        }
+        if(secondary.isNotEmpty()) save("cd",secondary.part(12,20),false,usesMf=true,dateFields=walletDates(secondary,20,24))
+        else if(namedWallet.isNotEmpty() && named(namedWallet).endsWith("9000")){
+            val data=file(21)
+            if(digits(data.part(12,20)) && dates(data,20,24))
+                save("cd",data.part(12,20),false,if("B9ABB9B2" in namedWallet) balance() else "",usesMf=true,dateFields=walletDates(data,20,24))
         }
         if(unknown || hint=="31048300"){
             val aid="4E6A2D61646631"

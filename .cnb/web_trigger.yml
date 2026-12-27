@@ -1,6 +1,12 @@
 branch:
   - reg: '^Android$'
     buttons:
+      - name: 仅同步 GitHub Android 源码
+        description: 只更新 GitHub Android 分支；不发版、不传附件、不动更新入口或标签
+        event: web_trigger_sync_github_android_source
+        permissions:
+          users:
+            - G-wLine
       - name: 编译 Android 测试包（未签名）
         description: 仅检查编译，不签名，不公开发布 APK
         event: web_trigger_check_apk
@@ -11,3 +17,39 @@ branch:
         permissions:
           users:
             - cnb.d4pWfcO0BIA
+      - name: 验证 CNB 发布授权
+        description: 只检查凭据和更新分支，不上传、不发版
+        event: web_trigger_release_credentials
+        permissions:
+          users:
+            - G-wLine
+      - name: 提前测试并准备正式 APK
+        description: 校验发布说明、跑测试并保存同提交未签名包；不签名，不发版
+        event: web_trigger_prepare_release_dual
+        permissions:
+          users:
+            - G-wLine
+      - name: 核验预编译产物（可选）
+        description: 只核对同提交的测试记录和 APK 哈希，不签名、不发版
+        event: web_trigger_verify_prepared_release_dual
+        permissions:
+          users:
+            - G-wLine
+      - name: 一键正式发版（测试、签名、CNB 发布）
+        description: 独立阶段自动串联；单测或验签失败即停止，CNB 回下载验哈希通过后才更新入口
+        event: web_trigger_release_full_dual
+        permissions:
+          users:
+            - G-wLine
+      - name: 正式签名并发布 CNB
+        description: 复用同提交已测试 APK；只签名、验签和 CNB 发布，不重新编译
+        event: web_trigger_release_dual
+        permissions:
+          users:
+            - G-wLine
+      - name: 正式补发 153（使用现有签名包）
+        description: 只接受已核验的 153 APK；CNB 下载校验通过后切换正式更新
+        event: web_trigger_release_recover153
+        permissions:
+          users:
+            - G-wLine

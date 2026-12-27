@@ -74,7 +74,15 @@ object CardSignals {
         return ""
     }
 
+    internal fun listedApplications(response:String)=fields(response,"4F").map { it.second }.toSet()
+    internal fun tag(response:String,key:String)=fields(response,key).firstOrNull()?.second.orEmpty()
     internal fun directFields(hex:String)=fields(hex+"9000",direct=true)
+    internal fun ppseRawResponse(session:CardSession):String? =
+        session.apduLogs.asSequence().filter { it.startsWith("APDU|PPSE|") }
+            .map { it.split('|',limit=6) }
+            .firstOrNull { it.size==6 && it[4].startsWith("00A404") }?.get(5)
+            ?.takeIf { it.length%2==0 && it.matches(Regex("[0-9A-Fa-f]+")) }
+
     internal fun directory(session:CardSession):PpseInfo {
         val probes=session.apduLogs.filter { it.startsWith("APDU|") }.map { it.split('|') }
             .filter { it.size>=6 && it[1] in listOf("金融","TUnion","PPSE") && it[4].startsWith("00A404") }
@@ -153,7 +161,7 @@ object CardSignals {
             counted.remove("住建部")
             apps.remove("其他住建部")
         }
-        session.local.forEach { counted.add(it.name) }
+        session.local.forEach { counted.add(it.applicationName) }
         if (session.hasOctopus) counted.add("八达通")
         val other = linkedSetOf<String>()
         for ((aid,name) in union) if (ppse.fake(aid) && name !in selected) other.add("假$name")
@@ -177,6 +185,7 @@ object CardSignals {
             "transit1001" to ("1001" in transitFids), "transit1002" to ("1002" in transitFids),
             "issuer" to session.walletDetail?.issuer.orEmpty(),"marks" to marks,"apps" to apps.toList(),
             "standards" to (counted.toList()+if(selected.isEmpty()) emptyList() else listOf("银联")),
-            "unidentifiedUnion" to unidentifiedUnion,"cardType" to session.walletDetail?.cardType)
+            "unidentifiedUnion" to unidentifiedUnion,"cardType" to session.walletDetail?.cardType,
+            "virtual" to (session.walletDetail?.trips?.wuhanVirtual==true))
     }
 }

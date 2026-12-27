@@ -1,6 +1,6 @@
 # 交联指南 Android v1.0.39
 
-正式版 versionCode 148，渠道数据版本 v2.5.261221。正式包名为 com.example.jiaolian，沿用 139 公司证书。测试版保留 com.zhinan.jiaolian.test。正式签名使用受控的 CNB 密钥仓，构建前核对分支和提交，发布前核对签名及两站 APK 的 SHA-256。界面由 Kotlin 在运行时创建，实际首页、结果页和读卡弹层见 HomeView、ResultView、NfcDialog。
+本地验证版 versionCode 157，基于 156 版 c99e80f，渠道数据版本 v2.5.261221。正式包名为 com.example.jiaolian，沿用 139 公司证书。测试版保留 com.zhinan.jiaolian.test。正式签名使用受控的 CNB 密钥仓，构建前核对分支和提交，发布前核对签名及两站 APK 的 SHA-256。界面由 Kotlin 在运行时创建，实际首页、结果页和读卡弹层见 HomeView、ResultView、NfcDialog。
 
 ## 构建
 

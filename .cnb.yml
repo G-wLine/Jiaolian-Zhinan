@@ -1,13 +1,16 @@
 Android:
-  api_trigger_release:
-    - name: 交联指南正式版（公司证书）
+  web_trigger_sync_github_android_source:
+    - name: 仅同步 GitHub Android 源码
+      lock:
+        key: jiaolian-github-android-source
+        wait: false
       docker:
-        build: .cnb/android.Dockerfile
+        build: .cnb/publish.Dockerfile
       imports:
-        - https://cnb.cool/G-wLine/SHBJT/-/blob/main/android-release-signing.json
+        - https://cnb.cool/G-wLine/SHBJT/-/blob/main/github-release.yml
       stages:
-        - name: 单元测试、正式签名和证书核对
-          script: bash .cnb/release.sh
+        - name: 仅快进 GitHub Android 源码分支，验证快照
+          script: python3 .cnb/github-source-sync.py
   web_trigger_check_apk:
     - name: Android 测试包编译检查
       docker:
@@ -37,3 +40,111 @@ Android:
       stages:
         - name: 检查固定签名并编译测试 APK
           script: bash .cnb/sign-test-apk.sh
+  web_trigger_release_credentials:
+    - name: 验证 CNB 授权（不写入）
+      stages:
+        - name: 用隔离任务检查 CNB 发布访问
+          type: cnb:apply
+          options:
+            event: api_trigger_release_publish
+            sync: true
+  web_trigger_prepare_release_dual:
+    - name: 准备正式版未签名 APK
+      docker:
+        build: .cnb/android.Dockerfile
+      volumes:
+        - jiaolian-formal-gradle85-v1:/root/.gradle/caches:copy-on-write
+      stages:
+        - name: 校验版本、运行测试并编译未签名 APK
+          script: bash .cnb/prepare-release.sh
+  api_trigger_prepare_release_chain:
+    - name: 准备正式版未签名 APK
+      docker:
+        build: .cnb/android.Dockerfile
+      volumes:
+        - jiaolian-formal-gradle85-v1:/root/.gradle/caches:copy-on-write
+      stages:
+        - name: 校验版本、运行测试并编译未签名 APK
+          script: bash .cnb/prepare-release.sh
+  web_trigger_verify_prepared_release_dual:
+    - name: 仅核验正式版预编译产物
+      docker:
+        build: .cnb/publish.Dockerfile
+      stages:
+        - name: 核对构建凭证与哈希（不签名不发布）
+          script: python3 .cnb/dual-release.py --verify-prepared
+  web_trigger_release_full_dual:
+    - name: 正式测试、签名并发布 CNB
+      lock:
+        key: jiaolian-android-formal-build
+        wait: false
+      stages:
+        - name: 隔离测试和准备 APK（不读取发布密钥）
+          type: cnb:apply
+          options:
+            event: api_trigger_prepare_release_chain
+            sync: true
+            continueOnBuildError: false
+          exports:
+            sn: JL_CHAIN_PREPARE_SN
+        - name: 隔离签名，只返回 APK 哈希
+          type: cnb:apply
+          options:
+            event: api_trigger_release_sign_dual
+            sync: true
+            continueOnBuildError: false
+          exports:
+            lastJobExports.JL_SIGNED_SHA256: JL_SIGNED_SHA256
+        - name: 隔离发布，CNB 附件回下载验证后更新入口
+          type: cnb:apply
+          options:
+            event: api_trigger_release_publish
+            sync: true
+            continueOnBuildError: false
+  web_trigger_release_dual:
+    - name: 正式签名并发布 CNB
+      lock:
+        key: jiaolian-android-formal-build
+        wait: false
+      stages:
+        - name: 隔离签名，向后续步骤只返回 APK 哈希
+          type: cnb:apply
+          options:
+            event: api_trigger_release_sign_dual
+            sync: true
+          exports:
+            lastJobExports.JL_SIGNED_SHA256: JL_SIGNED_SHA256
+        - name: 隔离发布，下载验哈希后更新入口
+          type: cnb:apply
+          options:
+            event: api_trigger_release_publish
+            sync: true
+  api_trigger_release_sign_dual:
+    - name: CNB 正式签名（独立任务）
+      docker:
+        build: .cnb/android.Dockerfile
+      imports:
+        - https://cnb.cool/G-wLine/SHBJT/-/blob/main/android-release-signing.json
+      stages:
+        - name: 验证已测产物、公司签名和证书
+          script: bash .cnb/release.sh
+          exports:
+            jl_release_sha: JL_SIGNED_SHA256
+  api_trigger_release_publish:
+    - name: CNB 发布（仅从正式签名流水线启动）
+      lock:
+        key: jiaolian-android-publish
+        wait: false
+      docker:
+        build: .cnb/publish.Dockerfile
+      stages:
+        - name: 核验来源、APK 与发布状态
+          script: python3 .cnb/dual-release.py
+  web_trigger_release_recover153:
+    - name: 正式补发已签名的 153
+      stages:
+        - name: 核对固定源提交和 APK 哈希，再发布 CNB
+          type: cnb:apply
+          options:
+            event: api_trigger_release_publish
+            sync: true

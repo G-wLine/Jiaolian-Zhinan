@@ -29,7 +29,7 @@ import android.os.Build
         val cardNo: String = "", val issueDate: String = "", val expiryDate: String = "",
         val algorithm: String = "", var df69: String = "", var cardType: String = "",
         val cardStatus: String = "", var interchangeType: String = "", val raw: String = "", var df69v: String = "", var balance:String = "—",
-        var trips:String="", var managementError:Boolean=false,
+        var trips:TripHistory?=null, var managementError:Boolean=false, val problems:MutableSet<String> = linkedSetOf(),
         val issueDateConflict:String="", val expiryDateConflict:String="",
         var provinceCode:String="", var cityCode:String=""
     ) {
@@ -131,6 +131,13 @@ class NfcReader {
             aid("数字人民币", "e-CNY", "A00000087249000000")
             // PPSE
             aid("PPSE", "PPSE", "325041592E5359532E4444463031", role = "entry")
+            // 仅探测目录列出的扩展住建部应用，不把子应用当成另一张标准钱包。
+            for(suffix in (6..10)+(16..25)){
+                val code=suffix.toString(16).uppercase().padStart(2,'0')
+                aid("住建部","扩展应用"+code,"A000000003869807"+code,true,"cuExtra")
+            }
+            for(id in listOf("A00000000344463131","5041592E59502E05"))
+                aid("住建部","扩展应用"+id.takeLast(4),id,true,"cuExtra")
             // 交通部钱包+电子现金
             aid("TUnion", "交通部电子钱包", "A000000632010105", role = "wallet")
             aid("TUnion", "交通部电子现金", "A000000632010106")
@@ -189,15 +196,15 @@ class NfcReader {
         return Pair(oct, logs)
     }
 
-    // 每个已选中的银联应用只补读自己的记录。日志仅记录指令及状态。
-    private fun readUnionBin(iso: IsoDep, name: String, fci: String, logs: MutableList<String>,readAllowed:()->Boolean): String {
+    // 每个已选中的银联应用只补读自己的记录；原始返回只供本机调试。
+    private fun readUnionBin(iso: IsoDep, name: String, fci: String, logs: MutableList<String>,readAllowed:()->Boolean,developerLog:Boolean): String {
         val prefix = CardSignals.binOf(fci)
         if (prefix.isNotEmpty()) return prefix
         for (record in 1..3) {
             val cmd = "00B20${record}0C00"
             val data = try { hex(exchange(iso,hexBytes(cmd),readAllowed)) } catch (_: Exception) { "" }
             val sw = if (data.length >= 4) data.takeLast(4) else "ERR"
-            logs.add("APDU|金融记录|${name}记录$record|$sw|$cmd|[已隐藏]$sw")
+            logs.add("APDU|金融记录|${name}记录$record|$sw|$cmd|${if(developerLog) data else "[已隐藏]$sw"}")
             val found = CardSignals.recordBin(data)
             if (found.isNotEmpty()) return found
         }
@@ -220,7 +227,7 @@ class NfcReader {
         return if (basic) current.withInfo(data) else current.withBalance(data)
     }
 
-    fun readTransitOnly(tag: Tag, progress: (Int) -> Unit = {}, readAllowed:()->Boolean={true}): TransitRead {
+    fun readTransitOnly(tag: Tag, developerLog:Boolean=false, progress: (Int) -> Unit = {}, readAllowed:()->Boolean={true}): TransitRead {
         checkActive(readAllowed)
         val unionBins = mutableMapOf<String,String>()
         val logs = mutableListOf<String>()
@@ -250,7 +257,7 @@ class NfcReader {
                 fun extra(cmd:String,step:String):String {
                     val r=runCatching { hex(exchange(isoDep,hexBytes(cmd),readAllowed)) }.getOrDefault("")
                     val status=if(r.length>=4) r.takeLast(4) else "ERR"
-                    val visible=if(step.startsWith("交通记录") || cmd==INIT_PURCHASE || cmd.startsWith("00B085")) "[已隐藏]$status" else r
+                    val visible=if(!developerLog && (step.startsWith("交通记录") || cmd==INIT_PURCHASE || cmd.startsWith("00B085"))) "[已隐藏]$status" else r
                     logs.add("APDU|地方钱包|$step|$status|$cmd|$visible")
                     return r
                 }
@@ -258,8 +265,10 @@ class NfcReader {
                 val reader=LocalWallets(::extra,sak)
                 local=reader
                 runCatching { reader.start() }
+                var listedCity=emptySet<String>()
                 for ((index, probe) in PROBE_APDUS.withIndex()) {
                     val (cat, name, apduHex, role) = probe
+                    if(role=="cuExtra" && apduHex.drop(10) !in listedCity) continue
                     if(role=="union" && name=="银联准贷记") runCatching { reader.fallback(cardNo,lingnan!=null) }
                     try {
                         val resp = exchange(isoDep,hexBytes(apduHex),readAllowed)
@@ -268,7 +277,8 @@ class NfcReader {
                         val truncated=role=="union" && (!status.matches(Regex("[69][0-9A-F]{3}")) ||
                             (status=="9000" && response.startsWith("6F") && CardSignals.directFields(response.dropLast(4)).any { it.first=="ERR" }))
                         val sw=if(response.length<4 || truncated) "ERR" else status
-                        val display = if (role == "union") "[已隐藏]$sw" else response
+                        if(role=="entry" && sw=="9000")listedCity=CardSignals.listedApplications(response)
+                        val display = if (role == "union" && !developerLog) "[已隐藏]$sw" else response
                         logs.add("APDU|$cat|$name|$sw|$apduHex|$display")
                         if (sw=="9000" && (cat in listOf("武汉通","深圳通","苏州通","龙城通","澳门通","住建部"))) {
                             val aid=if(apduHex.startsWith("00A404")) apduHex.part(5,5+apduHex.part(4,5).toInt(16)) else ""
@@ -276,26 +286,26 @@ class NfcReader {
                         }
                         if (cat == "羊城通" && sw == "9000") {
                             lingnan = readLingnan(isoDep, name, lingnan ?: LingnanInfo(), logs,readAllowed)
+                            if(name=="PAY.TICL")lingnan=lingnan?.copy(trips=runCatching { LocalTrips.read("ln",::extra) }.getOrNull())
+                        }
+                        if(name=="交通部电子现金" && sw=="9000") {
+                            walletDetail?.let { card->card.trips?.let { records->
+                                card.trips=runCatching { TransitCash.read(records,response,::extra) }.getOrDefault(records)
+                            } }
                         }
                         if (role == "union" && sw == "9000") {
-                            unionBins[name] = readUnionBin(isoDep, name, response, logs,readAllowed)
+                            unionBins[name] = readUnionBin(isoDep, name, response, logs,readAllowed,developerLog)
                         }
                         if (sw == "9000" && role == "wallet") {
                             val selectedInfo=CardSignals.firstBasic(response)
-                            val file=extra("00B095001E","交通部公共应用信息SFI15").body(30)
-                            val walletResp=if(selectedInfo.length<56 && file.isNotEmpty()) hexBytes("9F0C1E"+file+response) else resp
-                            cardNo = parseCardNo(walletResp)
-                            // 按小程序：读管理信息文件 SFI=0x17(P1=0x97) → 卡种类型/互通卡种；8050初始化消费 → 算法标识DPK
-                            var wd = parseWalletInfo(walletResp)
-                            if(selectedInfo.length>=56 && wd.cardNo.isNotEmpty() && file.isNotEmpty() &&
-                                file.part(10,20).trimStart('0')==wd.cardNo) {
-                                val issue=walletDateConflict(selectedInfo,file,20,"启用日期")
-                                val expiry=walletDateConflict(selectedInfo,file,24,"有效日期")
-                                if(issue.isNotEmpty() || expiry.isNotEmpty()) wd=wd.copy(
-                                    issueDate=if(issue.isEmpty()) wd.issueDate else "未核实",
-                                    expiryDate=if(expiry.isEmpty()) wd.expiryDate else "未核实",
-                                    issueDateConflict=issue,expiryDateConflict=expiry)
-                            }
+                            val reply15=extra("00B095001E","交通部公共应用信息SFI15")
+                            val file=TransitChecks.public15(reply15)
+                            var wd=parseWalletInfo(resp,file)
+                            cardNo=wd.cardNo
+                            wd.problems.addAll(TransitChecks.basic(selectedInfo,reply15))
+                            if(selectedInfo.length>=56 && file.isNotEmpty()) wd=wd.copy(
+                                issueDateConflict=walletDateConflict(selectedInfo,file,20,"启用日期"),
+                                expiryDateConflict=walletDateConflict(selectedInfo,file,24,"有效日期"))
                             try {
                                 val rr = exchange(isoDep,hexBytes("00B0970000"),readAllowed)
                                 logs.add("APDU|TUnion|读管理信息SFI17|%s|00B0970000|%s".format("%02X%02X".format(rr[rr.size-2], rr[rr.size-1]), hex(rr)))
@@ -306,25 +316,34 @@ class NfcReader {
                                     if (d.length >= 22) {
                                         wd.provinceCode=d.substring(8,12); wd.cityCode=d.substring(12,16)
                                         wd.interchangeType=d.substring(16,20); wd.cardType=d.substring(20,22)
+                                } else {
+                                    wd.managementError=true
+                                    wd.cardType="长度异常"; wd.interchangeType="长度异常"
+                                    wd.problems.add("17长度异常")
                                     }
                                 }
                             } catch (e: Exception) { wd.managementError=true; wd.cardType = "ERR"; wd.interchangeType = "ERR"; logs.add("APDU|TUnion|读管理信息SFI17|ERR|00B0970000|${e.message}") }
                             val balance=extra("805C000204","交联可用余额")
                             val full=extra("805C050210","交联余额及透支信息")
                             wd.balance=amount(balance,full,"",true)
+                        if(TransitChecks.balance(balance,full)) wd.problems.add("余额异常")
                             try {
                                 val initCmd = INIT_PURCHASE
                                 val rr = exchange(isoDep,hexBytes(initCmd),readAllowed)
                                 val swInit = "%02X%02X".format(rr[rr.size-2], rr[rr.size-1])
                                 wd.balance=amount(balance,full,hex(rr),true)
-                                logs.add("APDU|TUnion|初始化消费取算法标识|$swInit|$initCmd|[已隐藏]$swInit")
+                                logs.add("APDU|TUnion|初始化消费取算法标识|$swInit|$initCmd|${if(developerLog) hex(rr) else "[已隐藏]$swInit"}")
                                 if (swInit != "9000") wd.df69 = swInit
                                 else {
                                     val d = hex(rr).uppercase().dropLast(4)
-                                    if (d.length >= 22) wd.df69 = d.substring(20,22)
+                                    if(d.length!=30) wd.problems.add("8050长度异常")
+                                wd.df69=if(d.length>=22) d.substring(20,22) else "长度异常"
                                 }
                             } catch (e: Exception) { wd.df69 = "ERR"; logs.add("APDU|TUnion|初始化消费取算法标识|ERR|8050|${e.message}") }
-                            wd.trips=runCatching { TripRecords.read(::extra) }.getOrDefault("交易记录未读到")
+                            wd.trips=runCatching { TripRecords.read(::extra,wd.cityCode.takeUnless { wd.managementError }.orEmpty(),
+                                TripFareBadges.Card(wd.issuer.takeLast(4),wd.cardType.takeUnless { wd.managementError }.orEmpty()),
+                                walletBalance=wd.balance.takeUnless { "余额异常" in wd.problems }.orEmpty(),issuer=wd.issuer
+                            ) { wd.problems.add("交易记录异常") } }.getOrElse { TripHistory(notes=listOf("交易记录未读到")) }
                             walletDetail = wd
                         }
                     } catch (e: Exception) {
@@ -332,12 +351,12 @@ class NfcReader {
                             val denied=role=="union" && (e is SecurityException ||
                                 Regex("securityexception|access denied|permission denied|not allowed|forbidden|权限|禁止访问|拒绝访问|无权访问",RegexOption.IGNORE_CASE).containsMatchIn(e.message.orEmpty()))
                             val status=if(denied) "受限" else "ERR"
-                            logs.add("APDU|$cat|$name|$status|$apduHex|[已隐藏]$status")
+                            logs.add("APDU|$cat|$name|$status|$apduHex|${if(developerLog) e.message ?: "读取失败" else "[已隐藏]$status"}")
                         } else logs.add("APDU|$cat|$name|ERR|$apduHex|${e.message ?: "读取失败"}")
                     }
                     progress(12 + (index + 1) * 78 / PROBE_APDUS.size)
                 }
-                pseAids=readPseLast(isoDep,logs,readAllowed)
+                pseAids=readPseLast(isoDep,logs,readAllowed,developerLog)
             } catch (e: Exception) { logs.add("IsoDep失败: ${e.message}") }
             finally { runCatching { isoDep.close() } }
         } else logs.add("此阶段无 IsoDep 接口")
@@ -345,7 +364,7 @@ class NfcReader {
             local?.cards?.values?.toList().orEmpty(), local?.shenzhen==true,pseAids,resetInfo)
     }
 
-    private fun readPseLast(iso:IsoDep, logs:MutableList<String>,readAllowed:()->Boolean):Set<String> {
+    private fun readPseLast(iso:IsoDep, logs:MutableList<String>,readAllowed:()->Boolean,developerLog:Boolean):Set<String> {
         fun exchangePse(cmd:String):String? = try {
             hex(exchange(iso,hexBytes(cmd),readAllowed)).takeIf { it.length>=4 }
         } catch (_:java.io.IOException) { null } catch (_:IllegalStateException) { null }
@@ -368,7 +387,7 @@ class NfcReader {
                 val r=exchangePse(cmd)
                 val status=r?.takeLast(4)?:"ERR"
                 val entries=r?.let { PseDirectory.recordAids(it) }.orEmpty()
-                logs.add("APDU|PSE|目录记录 $record|$status|$cmd|${entries.joinToString("、")}")
+                logs.add("APDU|PSE|目录记录 $record|$status|$cmd|${if(developerLog) r.orEmpty() else entries.joinToString("、")}")
                 if(r==null) { interrupted=true; break }
                 if(status!="9000") break
                 aids.addAll(entries)
@@ -426,40 +445,15 @@ class NfcReader {
         return SsseInfo(selected, city, issue, init)
     }
 
-    /** 从 SELECT AID 响应 TLV 解析交通部钱包卡号（9F0C 标签）
-     *  结构: 卡类型(1) | 发卡地(2) | 卡号(10 BCD) | 签发日期(4) | 到期日期(4)
-     *  卡号在 meta 的第10字节起10字节（hex偏移20..40）*/
-    private fun parseCardNo(resp: ByteArray): String {
-        val s = hex(resp).uppercase()
-        if (!s.endsWith("9000")) return ""
-        val idx = s.indexOf("9F0C")
-        if (idx < 0 || idx + 6 > s.length) return ""
-        val len = s.substring(idx + 4, idx + 6).toInt(16)
-        if (len < 28) return ""
-        val meta = s.substring(idx + 6, minOf(idx + 6 + len * 2, s.length))
-        if (meta.length < 56) return ""
-        return meta.substring(20, 40).trimStart('0')
-    }
-
-    fun parseWalletInfo(resp: ByteArray): WalletInfo {
+    fun parseWalletInfo(resp: ByteArray, public15:String=""): WalletInfo {
         val s = hex(resp).uppercase()
         fun fmt(bcd: String) = if (bcd.length == 8 && bcd.all { it.isDigit() })
             "${bcd.substring(0,4)}-${bcd.substring(4,6)}-${bcd.substring(6,8)}" else ""
-        // 9F0C meta
-        var meta = ""
-        var cardNo = ""
-        var issue = ""
-        var expiry = ""
-        val idx = s.indexOf("9F0C")
-        if (idx >= 0 && idx + 6 <= s.length) {
-            val len = s.substring(idx + 4, idx + 6).toInt(16)
-            meta = s.substring(idx + 6, minOf(idx + 6 + len * 2, s.length))
-            if (meta.length >= 56) cardNo = meta.substring(20, 40).trimStart('0')
-            if (meta.length >= 56) {
-                issue = fmt(meta.substring(40,48))
-                expiry = fmt(meta.substring(48,56))
-            }
-        }
+        // Prefer the validated public file; preserve unrelated SELECT tags.
+        val meta=public15.ifEmpty { CardSignals.firstBasic(s) }
+        val cardNo=meta.part(10,20).trimStart('0').takeIf { meta.length>=56 }.orEmpty()
+        val issue=fmt(meta.part(20,24))
+        val expiry=fmt(meta.part(24,28))
         // DF0001XX 算法
         val alg = Regex("DF0001([0-9A-F]{2})").find(s)?.groupValues?.get(1) ?: ""
         // DF11 卡种/状态/互通

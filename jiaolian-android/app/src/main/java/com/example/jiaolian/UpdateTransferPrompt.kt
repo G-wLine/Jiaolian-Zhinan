@@ -83,9 +83,9 @@ internal object UpdateTransferPrompt {
                     onVerified(file)
                 } else {
                     val reason = (result.exceptionOrNull() as? VerifiedUpdateTransfer.Failure)?.reason
-                    if (reason == VerifiedUpdateTransfer.Reason.AUTH) onAuthRejected()
+                    if (authorization != null && reason == VerifiedUpdateTransfer.Reason.AUTH) onAuthRejected()
                     val detail = when (reason) {
-                        VerifiedUpdateTransfer.Reason.AUTH -> "下载授权已失效，或此账号没有测试包下载权限。"
+                        VerifiedUpdateTransfer.Reason.AUTH -> if (authorization == null) "正式版安装包暂不可访问，请稍后重试。" else "下载授权已失效，或此账号没有测试包下载权限。"
                         VerifiedUpdateTransfer.Reason.CHECKSUM -> "安装包校验未通过，没有打开安装器。"
                         VerifiedUpdateTransfer.Reason.PACKAGE -> "安装包的包名、版本或签名不符。"
                         VerifiedUpdateTransfer.Reason.INVALID_SOURCE -> "下载地址未通过检查。"
@@ -94,7 +94,7 @@ internal object UpdateTransferPrompt {
                         else -> "无法下载更新，请检查网络后重试。"
                     }
                     val error = AlertDialog.Builder(activity).setTitle("未能下载更新").setMessage(detail)
-                    if (reason == VerifiedUpdateTransfer.Reason.AUTH) {
+                    if (authorization != null && reason == VerifiedUpdateTransfer.Reason.AUTH) {
                         error.setNegativeButton("取消", null)
                             .setPositiveButton("重新输入") { _, _ -> onRetryAuth() }
                     } else error.setPositiveButton("知道了", null)

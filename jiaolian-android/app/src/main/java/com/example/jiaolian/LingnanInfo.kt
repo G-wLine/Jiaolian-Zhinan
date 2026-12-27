@@ -6,7 +6,7 @@ data class LingnanInfo(
     val place: String = "",
     val category: String = "",
     val cents: Long? = null,
-    val issueDate:String="", val expiryDate:String=""
+    val issueDate:String="", val expiryDate:String="",val trips:TripHistory?=null
 ) {
     val name get() = brands[place]?.let { "岭南通·$it" } ?: "岭南通"
     val typeText get() = if (category.isEmpty()) "—" else "$category(${categories[category] ?: "未知卡种"})"
