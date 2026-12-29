@@ -9,16 +9,12 @@
       "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
     },
     {
-      "path": "IIN规则对照.md",
-      "sha256": "aed2b5e080e88d50c00cc5b8d6194c0c34ea143fcc38c2eee0820ba3375553ce"
-    },
-    {
       "path": "app.js",
       "sha256": "f3f1623d4312093e708ef6bc68ce36db41f6ddf8223049138c1cf14ac991bde9"
     },
     {
       "path": "app.json",
-      "sha256": "d3e447d700285a288d82af72b3ebc22a2302566ed2eb72e03eee47707ceb628e"
+      "sha256": "eb8f22bd6d5cda7d6fa2cf4f1d002cebb51c53adbf02980235437d1cf75abe91"
     },
     {
       "path": "app.wxss",
@@ -30,35 +26,55 @@
     },
     {
       "path": "data/bank-bins.js",
-      "sha256": "4b8867d8187ba52c2636597da776047aeb4e5a8f9473ffdd9fbaef79d203e1d3"
+      "sha256": "58302b306964b382681dfb8c7b54f4411761a1c736ee0d6324dab0d95dad89f1"
+    },
+    {
+      "path": "data/card-manufacturers.js",
+      "sha256": "3d2b31e27d6bd607937d8be53d2338f3c4a402cd129ef5c3c225425caec4a47b"
     },
     {
       "path": "data/channels.js",
-      "sha256": "900957fa9121841b6e2d34f1653eff7b75b5db3d7afc1909548bf5d0c11e6782"
+      "sha256": "ecd4de80dc9ed228c7d1c61073e8c2103fc83171ca9c43e9be8f77cc52fd58ff"
     },
     {
       "path": "data/iin-table.js",
-      "sha256": "6c4b0ef730f5ddb58f57f8f4c56888e18d13643f2c39d9de9ae222a02fd7cd81"
+      "sha256": "8e56c985d1ed55ffae7881a4e47e0967f47e60f2d3388641ea4910c6511c91ad"
     },
     {
       "path": "data/mini-links.js",
-      "sha256": "d5ad993e8cbcb27194eee0c69a6dcc37aa722d44f8f0232f8f070c15462b3dcd"
+      "sha256": "ba5b2f3687d42623a1259b0cf5e65825acbcabc5ff1fc7f394cbba3d599cb7f6"
     },
     {
       "path": "data/platform-links.js",
-      "sha256": "d30597f5fe64b22865f123269e77eefbae82c6e289f98b69e0a1a4410aafc9b5"
+      "sha256": "83d63b913cf67b4a61cc9cab7ddd390728402e2adfeab581babf7e5106e9ad53"
     },
     {
       "path": "data/rules.js",
-      "sha256": "07bc8181eae368ad75326c2c8815aa6eaf696dd01bb9c524b7935f7a7187af0b"
+      "sha256": "3c12c5c6dcce691a82418c9b6a06c19c8cd0804a71d974e22576404a8b5bf6b3"
+    },
+    {
+      "path": "data/stations.js",
+      "sha256": "737b8139efbd11449e47d8582448004c138cd07d9f7fb378190fad7710da627c"
+    },
+    {
+      "path": "data/transit-code-regions.js",
+      "sha256": "c854def4f0d3357c1259ba046706d668557b67052e57a1a6cebef36d2e1b95f8"
+    },
+    {
+      "path": "data/transit-regions.js",
+      "sha256": "091cdd2f28f1e466e307634961969c70114bbbfc8d19e80e9562010a5ecb1cee"
+    },
+    {
+      "path": "data/trip-monthly.js",
+      "sha256": "e1f6b013d89ad91dcaa09f8276f4cab8189adf98ef1da5816366b0565a3c9878"
+    },
+    {
+      "path": "data/trip-wallet-local.js",
+      "sha256": "f1a04c60d18fe4ef948a72565088c856c0b41d131250dddeba81afd7d05e97d8"
     },
     {
       "path": "data/update-log.js",
-      "sha256": "a8d52e9bc8ea326ef5b6ba852c36170b60cd0437c582899e8adc79a4d6f8accf"
-    },
-    {
-      "path": "iOS真机验证.md",
-      "sha256": "2012b0db483082079c5c542609d8020a377e35c2ca4bb3029bbf7c1a9a4e941b"
+      "sha256": "a766d1551ce395e3295eff789465cdd40af7ed0466fd16d3c0ca22b06ddf8c32"
     },
     {
       "path": "images/logo-about.png",
@@ -89,12 +105,16 @@
       "sha256": "767ecd71f2675336d963a9ed5b85dff83894d10cc71c7795f1c4e644cce05f70"
     },
     {
+      "path": "iOS真机验证.md",
+      "sha256": "2012b0db483082079c5c542609d8020a377e35c2ca4bb3029bbf7c1a9a4e941b"
+    },
+    {
       "path": "package.json",
-      "sha256": "c0c5daed927c993c037c0c1c1e730c06dc1d39c42882aecad74f0fd6aa118c4a"
+      "sha256": "3c2f5f1b222770640188982fdac8e2560fa0d2357d7a3157a5c826c011ab88f0"
     },
     {
       "path": "pages/about/about.js",
-      "sha256": "5104f6265fcf80cbd203befae845255a895705c59a990dfb67b9944721a6c549"
+      "sha256": "9027628417cb3aee053b2e90b4b376199d4f0b9df68d579779a774963bfecc63"
     },
     {
       "path": "pages/about/about.json",
@@ -126,7 +146,7 @@
     },
     {
       "path": "pages/app-log/app-log.js",
-      "sha256": "d141a1d863615699abe9c1e72084c90467fc8f7380d339d5060cfc6ac967bb3e"
+      "sha256": "91c9f12e33ad9b15bb833b263e68862dd832ce82c0ddddc29b0227605efe71b3"
     },
     {
       "path": "pages/app-log/app-log.json",
@@ -134,7 +154,7 @@
     },
     {
       "path": "pages/app-log/app-log.wxml",
-      "sha256": "4eae606fc1f46145a32c5ed8d460c21be4a49d81e113dd338777e61a995902ff"
+      "sha256": "bb044fba9f2bd216e9d01e951656908e868b8cae2263678ab0d272f23aef17f4"
     },
     {
       "path": "pages/app-log/app-log.wxss",
@@ -142,7 +162,7 @@
     },
     {
       "path": "pages/data-log/data-log.js",
-      "sha256": "79ddd1723eac10eb03311eb664e5fab981fae8f151f2e6d1bd63654bbcc5db03"
+      "sha256": "5d378034421c44f0218bcc7a109105d66f57ab3ddb1953b63083b83960327920"
     },
     {
       "path": "pages/data-log/data-log.json",
@@ -150,7 +170,7 @@
     },
     {
       "path": "pages/data-log/data-log.wxml",
-      "sha256": "61229c94a32e917c3dacdf4bcb6e3263fc957c13d0b91dfb92dba2cb9892e357"
+      "sha256": "3ae0cf68a27bec0aab381ca42fc7d777f8b75ab9e34904a80b81c15162c04d78"
     },
     {
       "path": "pages/data-log/data-log.wxss",
@@ -158,7 +178,7 @@
     },
     {
       "path": "pages/detail/detail.js",
-      "sha256": "a5192b6aeed18d2b8647e59e9b30c5e8168b51962ffe5c32db6c0ee852db1eeb"
+      "sha256": "99339748c1281848941339251fe21e2bec89e53a538359416b462b055ae1c48f"
     },
     {
       "path": "pages/detail/detail.json",
@@ -166,7 +186,7 @@
     },
     {
       "path": "pages/detail/detail.wxml",
-      "sha256": "9de5df91aef959265f452e8ce1a8c648713d984abf8cd35860c705fab3ee310e"
+      "sha256": "b12f1af461b20443f42296d80546fa198193f10bbbbcdb31944917f09f49faee"
     },
     {
       "path": "pages/detail/detail.wxss",
@@ -189,8 +209,24 @@
       "sha256": "b1064407b5fc50a8b816e647ddcd4f0e1997bf12900e72eed64663d1105ca91a"
     },
     {
+      "path": "pages/feedback/feedback.js",
+      "sha256": "c49ad07baf8e4d212ec85317b258940504c4834fae032cd851744da4df5c5913"
+    },
+    {
+      "path": "pages/feedback/feedback.json",
+      "sha256": "7b3f2a90d63ce7c2ea811251af42a5af089568843f0faed32f2a582f48be5549"
+    },
+    {
+      "path": "pages/feedback/feedback.wxml",
+      "sha256": "272ede49173ebd73503d281bfa34f8396d6170c2fac6870d32dff3dbd19686a5"
+    },
+    {
+      "path": "pages/feedback/feedback.wxss",
+      "sha256": "4c442ccc43053f92b136b3652a72523daad05228c0a732a373265b38a2145007"
+    },
+    {
       "path": "pages/index/index.js",
-      "sha256": "bfd75b7bac13c29153643c6dc0ac6f1fe0b720433e5dc7d632788793eb0d0f62"
+      "sha256": "5858517841426adf0cf7dcbb1f3535994e14132ebe0c492b13e69c4ba4b6c9c1"
     },
     {
       "path": "pages/index/index.json",
@@ -198,11 +234,11 @@
     },
     {
       "path": "pages/index/index.wxml",
-      "sha256": "bbb3a02a31c6ce81ec36ac1f60c11f51652f05701f5fe21c36a68af2771a313c"
+      "sha256": "8a7765c5befacf2c6d6a72e169f33b61259d781e1cb400771616ba9046dd4b98"
     },
     {
       "path": "pages/index/index.wxss",
-      "sha256": "d019d388161a9d194b654935bf46fd2a8b5bf19c6b06ff5af460cdb595badf2d"
+      "sha256": "bb279b3dca9013aaed38185b8f5092cac711572e9dcc1a0c1793eb2b3b6039f4"
     },
     {
       "path": "pages/notice/notice.js",
@@ -230,7 +266,7 @@
     },
     {
       "path": "pages/privacy/privacy.wxml",
-      "sha256": "81a1658419c216860c4d10ed3bc68712016dbddd173ae69f47972b4daeb837dc"
+      "sha256": "cd80f52177e69d8d82d2c2eef469aee1724e2e7bddc3fab5b36c9e6737e1d43a"
     },
     {
       "path": "pages/privacy/privacy.wxss",
@@ -242,7 +278,7 @@
     },
     {
       "path": "pages/result/result.js",
-      "sha256": "e9511ce0eb9a0e12b0d83c1a07059e3b47143a6a94d1baf94a4d2d011fe81b60"
+      "sha256": "c84fdad692813821281ad26e0253d265c1d0467963729f50c9eea3552b29d991"
     },
     {
       "path": "pages/result/result.json",
@@ -250,7 +286,7 @@
     },
     {
       "path": "pages/result/result.wxml",
-      "sha256": "b6827bdd2aaa3d7b258221167456f83bdfc03373df48f713cc966b8aa49599c3"
+      "sha256": "91968aa80592fcca026f9f61dcdbc4282642275dfcd5181607773c13156ca3de"
     },
     {
       "path": "pages/result/result.wxss",
@@ -274,7 +310,7 @@
     },
     {
       "path": "project.config.json",
-      "sha256": "a157123657daefeb629867688167e94f2ffd088f71194178aca07c7496cd9def"
+      "sha256": "36f291fbc64e3a61286499f5eb8d706fb313314b34809c0f26ee1048800a499c"
     },
     {
       "path": "sitemap.json",
@@ -289,40 +325,100 @@
       "sha256": "bd6a5e662aa33394f46b4349d73f54904dda081ca33d4930b3bf8b3e1999fc9c"
     },
     {
+      "path": "utils/card-manufacturers.js",
+      "sha256": "c788c22ae2267033243c2fe4f3a04b00c1cc9c14e213dba7617a3daa655654ba"
+    },
+    {
       "path": "utils/card-signals.js",
-      "sha256": "52aca45c471f57c2893663d362efb3a2b15e076c6ce0518642a5b9be92da9fcf"
+      "sha256": "2b8f7836517d1b9928687d1633219d1ed919a1049a92dbe3606de42f2e9a5970"
+    },
+    {
+      "path": "utils/city-union.js",
+      "sha256": "5e1d732eced53f47ec7490ec589d21b3642a462a3c60ddf3310bfd4a8996d6cd"
     },
     {
       "path": "utils/cloud-data.js",
       "sha256": "d0b1bb6963ef75e98d8dbdcad3ee745adf56c7b68562c6a3c2225d12c44037a5"
     },
     {
+      "path": "utils/cu-face-number.js",
+      "sha256": "6c4852c946e3676434a11c20ca5901b3735f171ce3d8b84a9f7dcd313822729a"
+    },
+    {
+      "path": "utils/fares.js",
+      "sha256": "d37802497cd651721773ceaeb3c777b7087b1c6c5aef2252fda50d6a5bb27407"
+    },
+    {
       "path": "utils/history.js",
       "sha256": "61c7c01ce10d05705b8f44890cb1ecf55322e27d06ed0b8cf90267253b7497dc"
     },
     {
+      "path": "utils/issue-feedback.js",
+      "sha256": "77b82e96de2de0dfd9f185dbc0feb68c1871f7f84eb997ed14bd2174936db651"
+    },
+    {
+      "path": "utils/issue-media.js",
+      "sha256": "3f6d7fc586eded3c56fc025ee2f562c815a4e4dee2087109a38840d9a8e78e63"
+    },
+    {
+      "path": "utils/issue-receipt.js",
+      "sha256": "8909f64af5c6278751dd249711eec5929f87d9d978f383aefd3f3eae3b06d329"
+    },
+    {
+      "path": "utils/local-wallets.js",
+      "sha256": "e0b92b596a26a33b92d5df208936f2783745d93aca987a4bfa6ffa72f44295b8"
+    },
+    {
+      "path": "utils/log-focus.js",
+      "sha256": "ce996d9a5d84515a61a8fdb35e355a6aa689c8b175df61bbf13e86caa87c749d"
+    },
+    {
       "path": "utils/nfc.js",
-      "sha256": "7dad0d08b79f8dbab10643466474a0dc1a519468c0f2a2564094bb9eb884d99a"
+      "sha256": "b6fde80b51dccee01f2b8071298214bc795b60403c9031c9cdbfebee6de2e148"
     },
     {
       "path": "utils/privacy.js",
-      "sha256": "33bd0d0ac083eb7a0ab880efd12b9c89df200fdf631d84047edfda589a1bab03"
+      "sha256": "52acf4e9be86e544a3af743e31d2eea88706e16964edff35d1b5f807b9f58260"
+    },
+    {
+      "path": "utils/pse-directory.js",
+      "sha256": "4aa1e137731bd73a1e69116162a1f8ca74d146ec9687d187062a6b628bd1d869"
+    },
+    {
+      "path": "utils/read-log.js",
+      "sha256": "97b482af05a39f5587ef51be3d924782c24a7f6f574757567bbf8b2f84ef198c"
     },
     {
       "path": "utils/search.js",
-      "sha256": "5e27b0241a9644035d3f44888b5599267e9ee250fe0c546e77ee8fd9c158cf01"
+      "sha256": "1f01e91733ff69448a873698591c4b44ac747d9d366445df7d94855e44fb3918"
     },
     {
       "path": "utils/selection.js",
       "sha256": "d96cddf6bebd81a7447c74a6e1373c9cf607fd2a1c51f3b0cf8ee44514da64df"
     },
     {
+      "path": "utils/transit-codes.js",
+      "sha256": "4d350862f6d0b26fbaf4348002af5ce06e335e8d2c582e2aba8e21ec6461dfcc"
+    },
+    {
+      "path": "utils/transit-name.js",
+      "sha256": "4e4d9801e599d6c1a5d3818c430a5684a29fe1ada33ad036a30191ff5a20bcb5"
+    },
+    {
+      "path": "utils/trips.js",
+      "sha256": "e91343d886aab03666c559639add7fef5e7d824e76f1aba605163b5d9bc33fb2"
+    },
+    {
+      "path": "utils/wallets.js",
+      "sha256": "4238a8aebbe41027cfc3a49eb126e659b28374c04326a644da881f868647534e"
+    },
+    {
       "path": "发布说明.md",
-      "sha256": "42346ca2ef79b9d310a99c6b6416d1a7ca3895a510d21b7861d880511f06e31c"
+      "sha256": "5f9028694a7b833efec8a05cc6a5a11003518670333868495dc087009a54d13e"
     },
     {
       "path": "小程序appid待填清单.md",
-      "sha256": "ea6422d20415d1ec75b88d94a79aac26a3ece4459f89f7a84a485bd4129f90f3"
+      "sha256": "3186ab0199f2c9d2da87edad80b9a8c91df09c1fbfca5ef1f21f70e56b60858f"
     }
   ]
 }

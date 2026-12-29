@@ -130,6 +130,19 @@ Page({
         aospNoRemind: false,    // 提示弹窗「不再提示」勾选状态
     },
 
+    stopFareTap(){},
+    openFares(){this.setData({fareOpen:true,showPassRaw:false});},
+    closeFares(){this.setData({fareOpen:false});},
+    togglePassRaw(){this.setData({showPassRaw:!this.data.showPassRaw});},
+    fareFeedback(e){
+        const title=e.currentTarget.dataset.title||'优惠信息';
+        const api=require('../../utils/issue-feedback');
+        const draft=api.draft(null,this.data.stats.version);
+        draft.source='fare_info';
+        draft.title='优惠信息反馈';
+        draft.body='### 反馈范围\n'+title+'\n\n'+draft.body;
+        wx.navigateTo({url:'/pages/feedback/feedback',success:r=>r.eventChannel.emit('issueDraft',draft)});
+    },
     showTripRecords(){if(this.data.nfcTrips?.length)this.setData({tripOpen:true});},
     closeTripRecords(){this.setData({tripOpen:false});},
     onWithdrawnInfo(){ wx.showModal({title:'已退网',content:'请注意长春城联已退网',showCancel:false}); },
@@ -884,14 +897,18 @@ Page({
             // Fields missing on the newly selected application must not inherit the last page's values or colors.
             nfcIssuerCode:'未读到', nfcProvinceCode:'未读到', nfcCityCode:'未读到',
             nfcAlgorithm:'—', nfcAlgMark:'—', nfcCardStatus:'—', nfcIssueDate:'—', nfcExpiryDate:'—',
-            nfcInterchangeLabel:'互通卡种', nfcInterchange:'—', nfcCardType:'—', nfcCardNo:'—', nfcTrips:[],tripOpen:false,nfcBalance:'—', nfcRemark:'—',
+            nfcInterchangeLabel:'互通卡种', nfcInterchange:'—', nfcCardType:'—', nfcCardNo:'—', nfcTrips:[],tripOpen:false,fareOpen:false,nfcPass:null,nfcFares:[],nfcLocalOffers:[],nfcSubsidies:[],nfcBalance:'—', nfcRemark:'—',
             nfcIssueDateConflict:'', nfcExpiryDateConflict:'', nfcExpired:false, nfcWithdrawn:false, nfcTypeTone:'', nfcInterTone:'', nfcAlgTone:'', nfcECash:'',
             nfcRemarkExtra:'', nfcRemarkIsFallback:false,
             nfcOtherApps:display(extra || '') || (links.length ? '' : '未读到'), nfcInputNo:'', nfcChannelsUnlisted:false,
             nfcProgress:100, nfcProgressStyle:'background: conic-gradient(#1a73e8 100%, #e8f0fe 100%)',
             nfcUsable: pages[key].nfcMatches.filter(c => !c.placeholder && !c.closed).length,
         }, pages[key]);
-        const fields=['nfcAlgorithm','nfcAlgMark','nfcCardStatus','nfcInterchange',
+        const fares=require('../../utils/fares').applicable(key,detail);
+        detail.nfcFares=fares.filter(row=>!row.subsidy);
+        detail.nfcLocalOffers=require('../../utils/fares').walletLocal(key,detail).concat(detail.nfcFares);
+        detail.nfcSubsidies=fares.filter(row=>row.subsidy);
+        const fields=['nfcAlgorithm' ,'nfcAlgMark','nfcCardStatus','nfcInterchange',
             'nfcIssueDate','nfcExpiryDate','nfcCardType','nfcCardNo','nfcBalance'];
         for (const field of fields) {
             if(!detail[field] || detail[field]==='—') detail[field]='未读到';
@@ -934,7 +951,7 @@ Page({
         this._stopProgressTimer();
         nfc.stop();
         this._devMode = false;
-        this.setData({nfcState:'idle',nfcPage:'',nfcDialogTop:0,nfcDialogScale:1,nfcMeasuringExpanded:false,nfcShowMore:false,nfcLinks:[],nfcBalance:'',nfcCardType:'',nfcReport:'',nfcTestResult:'',nfcTesting:false,devMode:false,nfcApduCount:0,nfcUsable:0,nfcOtherApps:'',nfcRemark:'',probeVisible:false,nfcProbe:[],nfcMatches:[],nfcInputNo:'',
+        this.setData({fareOpen:false,tripOpen:false,nfcPass:null,nfcFares:[],nfcLocalOffers:[],nfcSubsidies:[],nfcState:'idle',nfcPage:'',nfcDialogTop:0,nfcDialogScale:1,nfcMeasuringExpanded:false,nfcShowMore:false,nfcLinks:[],nfcBalance:'',nfcCardType:'',nfcReport:'',nfcTestResult:'',nfcTesting:false,devMode:false,nfcApduCount:0,nfcUsable:0,nfcOtherApps:'',nfcRemark:'',probeVisible:false,nfcProbe:[],nfcMatches:[],nfcInputNo:'',
             nfcCardName:'',nfcUid:'',nfcCardNo:'',nfcProbeSummary:'',nfcIssueDate:'',nfcExpiryDate:''});
     },
 
@@ -986,7 +1003,8 @@ Page({
             appLog: '/pages/app-log/app-log',
             dataLog: '/pages/data-log/data-log',
         };
-        if (routes[key]) wx.navigateTo({ url: routes[key] });
+        const target = e.currentTarget.dataset.target;
+        if (routes[key]) wx.navigateTo({ url: routes[key] + (target ? '?target='+encodeURIComponent(target) : '') });
     },
 
     goAbout: function () {

@@ -56,7 +56,7 @@
     </view>
 
     <view class="feedback-section">
-        <button class="feedback-btn" open-type="feedback">
+        <button class="feedback-btn" bindtap="openFeedback">
             <text class="feedback-line1">发现信息有误？</text>
             <text class="feedback-line2">反馈错误</text>
         </button>

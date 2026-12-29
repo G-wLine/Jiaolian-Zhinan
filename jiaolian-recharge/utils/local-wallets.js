@@ -215,6 +215,15 @@ function create(send, fields, initCommand, sak) {
                 const face=my&&digits(prefix)&&digits(no)&&prefix===part(await file(20),28,30);
                 save(my?'my':'cd',face?no:serial,face,await balance(),'',true,datePair(d,20,24));
                 const page=local[my?'my':'cd'].page;
+                try {
+                    if((await query(MF,'天府通复选 MF')).endsWith('9000') && (await select('1002')).endsWith('9000')){
+                        const account=await file(21);
+                        if(part(account,12,20)===serial) {
+                            const amount=await balance().catch(()=>'');
+                            page.nfcPass=require('./fares').pass(account,serial,amount);
+                        }
+                    }
+                } catch (_) { /* 次卡失败仍保留已读主钱包 */ }
                 page.nfcFaceNumber=face?no:'';
                 page.nfcCardNo=serial;
                 page.nfcFaceNumberReason=face?'':'本次未读到可核对的卡面号码，保留钱包序列号。';

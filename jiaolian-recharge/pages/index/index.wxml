@@ -2,7 +2,7 @@
     <view class="hero">
         <view class="hero-top">
             <text class="hero-title">交联指南</text>
-            <text class="hero-badge">数据版本 {{stats.version}}</text>
+            <text class="hero-badge version-log-link" data-target="{{stats.version}}" data-key="dataLog" catchtap="onMenuTap" aria-role="button">数据版本 {{stats.version}}</text>
             <view class="hero-menu-btn" catchtap="onToggleMenu" aria-label="更多">⋯</view>
             <view class="hero-menu" wx:if="{{showMenu}}" catchtap="onMenuPanelTap">
                 <view class="hero-menu-item" data-key="privacy" catchtap="onMenuTap">隐私政策</view>
@@ -151,7 +151,10 @@
         </view>
     </view>
 
-    <view class="footer-note">小程序版本 {{stats.appVersion}} · 仅供参考，以各官方渠道为准</view>
+    <view class="footer-note">
+        <text class="version-log-link footer-version-link" data-target="{{stats.appVersion}}" data-key="appLog" catchtap="onMenuTap" aria-role="button">小程序版本 {{stats.appVersion}}</text>
+        <text> · 仅供参考，以各官方渠道为准</text>
+    </view>
 
     <!-- NFC 读卡弹层 -->
     <view class="nfc-mask {{nfcState === 'found' ? 'nfc-mask-found' : ''}}" style="{{nfcState === 'found' && nfcDialogTop > 0 ? 'padding-top:' + nfcDialogTop + 'px;' : ''}}" wx:if="{{nfcState !== 'idle'}}" bindtap="onNfcClose">
@@ -212,7 +215,7 @@
                             <text class="{{nfcIssueDateConflict ? 'nfc-value-expired' : ''}}">{{nfcIssueCompact}}</text><text class="nfc-validity-help" wx:if="{{nfcIssueDateConflict}}" catchtap="onNfcDateInfo" data-reason="{{nfcIssueDateConflict}}" aria-label="查看启用日期冲突原因">？</text><text>-</text><text class="{{nfcExpired || nfcExpiryDateConflict ? 'nfc-value-expired' : ''}}">{{nfcExpiryCompact}}</text><text class="nfc-validity-help" wx:if="{{nfcExpiryDateConflict}}" catchtap="onNfcDateInfo" data-reason="{{nfcExpiryDateConflict}}" aria-label="查看有效日期冲突原因">？</text>
                         </view>
                     </view>
-                    <view class="nfc-info-row"><text class="nfc-info-label">可用余额</text><text class="nfc-info-value" catchtap="showTripRecords">{{nfcBalance}}<text wx:if="{{nfcTrips.length}}" style="color:#1769bf">   记录 ›</text></text></view>
+                    <view class="nfc-info-row"><text class="nfc-info-label">可用余额</text><text class="nfc-info-value" catchtap="showTripRecords">{{nfcBalance}}<text wx:if="{{nfcTrips.length}}" style="color:#1769bf">   记录 ›</text><text wx:if="{{nfcPass || nfcLocalOffers.length || nfcSubsidies.length}}" style="color:#1769bf" catchtap="openFares">  优惠 ›</text></text></view>
                     <block wx:if="{{nfcShowMore || nfcMeasuringExpanded}}">
                         <view class="nfc-info-row"><text class="nfc-info-label">卡片制造</text><text class="nfc-info-value">{{nfcCardMaker}}</text></view>
                         <view class="nfc-info-row"><text class="nfc-info-label">芯片制造</text><text class="nfc-info-value">{{nfcChipMaker}}</text></view>
@@ -361,5 +364,27 @@
   <view class="trips-sheet" catchtap="showTripRecords">
     <view class="trips-header">行程与交易记录<text catchtap="closeTripRecords">关闭</text></view>
     <scroll-view scroll-y style="height:60vh"><view wx:for="{{nfcTrips}}" wx:key="index" class="trip-item">{{item}}</view></scroll-view>
+  </view>
+</view>
+
+<view wx:if="{{fareOpen}}" class="trips-mask" catchtap="closeFares">
+  <view class="trips-sheet" catchtap="stopFareTap">
+    <view class="trips-header">优惠信息<text catchtap="fareFeedback">反馈</text><text catchtap="closeFares">关闭</text></view>
+    <scroll-view scroll-y style="max-height:60vh">
+      <view wx:if="{{nfcLocalOffers.length}}" class="fare-section">本地刷卡优惠</view>
+      <view wx:for="{{nfcLocalOffers}}" wx:key="title" class="trip-item"><text class="fare-feedback" catchtap="fareFeedback" data-title="{{item.title}}">反馈</text>{{item.title}}
+{{item.body}}</view>
+      <view wx:if="{{nfcSubsidies.length}}" class="fare-section">政府公共交通补贴</view>
+      <view wx:for="{{nfcSubsidies}}" wx:key="title" class="trip-item"><text class="fare-feedback" catchtap="fareFeedback" data-title="{{item.title}}">反馈</text>{{item.body}}</view>
+      <view wx:if="{{nfcPass || nfcFares.length}}" class="fare-section">卡内优惠与套餐</view>
+      <view wx:if="{{nfcPass}}" class="trip-item" catchtap="togglePassRaw">
+        <text class="fare-feedback" catchtap="fareFeedback" data-title="天府通次卡">反馈</text>
+        <text>卡内实读 · 天府通次卡</text>
+        <view style="{{nfcPass.expired?'color:#c5221f':''}}">{{nfcPass.body}}</view>
+        <view wx:if="{{showPassRaw}}" style="word-break:break-all">{{nfcPass.raw}}</view>
+      </view>
+      <view wx:for="{{nfcFares}}" wx:key="title" class="trip-item"><text class="fare-feedback" catchtap="fareFeedback" data-title="{{item.title}}">反馈</text>适用优惠说明 · {{item.title}}
+{{item.body}}</view>
+    </scroll-view>
   </view>
 </view>

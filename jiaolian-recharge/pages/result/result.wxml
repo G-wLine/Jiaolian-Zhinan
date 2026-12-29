@@ -69,7 +69,7 @@
         <text class="empty-desc" wx:else>试试更换关键词，或清除筛选条件</text>
         <view class="empty-actions">
             <view class="empty-btn" bindtap="resetAll">查看全部渠道</view>
-            <button class="feedback-btn empty-feedback" open-type="feedback">反馈更新</button>
+            <button class="feedback-btn empty-feedback" bindtap="openFeedback">反馈更新</button>
         </view>
         <text class="empty-tip">如有新渠道信息，欢迎反馈给我们更新</text>
     </view>
@@ -93,7 +93,7 @@
                     </view>
                 </view>
                 <view class="card-feedback">
-                    <button class="feedback-btn" open-type="feedback">反馈错误</button>
+                    <button class="feedback-btn" bindtap="openFeedback" data-id="{{c.id}}">反馈错误</button>
                 </view>
             </view>
         </view>
@@ -122,7 +122,7 @@
                 </view>
             </view>
             <view class="card-feedback">
-                <button class="feedback-btn" open-type="feedback">反馈错误</button>
+                <button class="feedback-btn" bindtap="openFeedback" data-id="{{item.id}}">反馈错误</button>
             </view>
         </view>
     </view>

@@ -36,6 +36,8 @@
     font-size: 19rpx;
     opacity: 0.9;
 }
+.version-log-link { text-decoration: underline; }
+.footer-version-link { color: #245db0; }
 /* 右上角更多菜单 */
 .hero-menu-btn {
     margin-left: auto;
@@ -1085,3 +1087,6 @@
 .trips-header{display:flex;justify-content:space-between;font-weight:600;font-size:32rpx;padding:12rpx 10rpx 24rpx}
 .trips-header text{color:#1769bf;font-size:28rpx}
 .trip-item{background:white;margin-bottom:14rpx;padding:22rpx;white-space:pre-wrap;line-height:1.65;font-size:26rpx;color:#183d66;border-radius:16rpx;overflow-wrap:anywhere}
+
+.fare-section{color:#142c47;font-size:30rpx;font-weight:600;margin:24rpx 8rpx 12rpx}
+.fare-feedback{float:right;color:#175cca;padding:0 8rpx 10rpx 18rpx}

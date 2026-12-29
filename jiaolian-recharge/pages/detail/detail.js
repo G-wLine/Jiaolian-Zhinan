@@ -1,3 +1,4 @@
+const issueFeedback = require('../../utils/issue-feedback');
 const selection = require('../../utils/selection');
 const search = require('../../utils/search.js');
 const cloudData = require('../../utils/cloud-data.js');
@@ -41,6 +42,10 @@ const CAT_LOGO = {
 };
 
 Page({
+    openFeedback: function () {
+        issueFeedback.start(this.data.channel, this.data.version);
+    },
+
     data: {
         channel: null,
         catLogo: '',

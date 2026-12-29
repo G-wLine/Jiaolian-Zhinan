@@ -7,7 +7,7 @@
     </view>
 
     <view class="section-card card">
-        <view class="ver-block" wx:for="{{dataVersions}}" wx:key="version">
+        <view class="ver-block" id="log-{{index}}" style="{{focused===index?'background:#daecff':''}}" wx:for="{{dataVersions}}" wx:key="version">
             <view class="ver-head" data-version="{{item.version}}" bindtap="toggleVersion">
                 <text class="ver-name">{{item.version}}</text><text class="ver-arrow {{item.open ? 'fold-arrow-open' : ''}}">›</text>
             </view>

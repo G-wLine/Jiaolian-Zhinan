@@ -10,7 +10,8 @@
     "pages/notice/notice",
     "pages/thanks/thanks",
     "pages/app-log/app-log",
-    "pages/data-log/data-log"
+    "pages/data-log/data-log",
+    "pages/feedback/feedback"
   ],
   "window": {
     "navigationBarTitleText": "交联指南",

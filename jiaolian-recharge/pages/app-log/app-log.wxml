@@ -6,6 +6,6 @@
         <text class="about-version">AOSP适用，截至2026年11月</text>
     </view>
 
-    <view class="section-card card"><view class="fold-line" wx:for="{{appChangelog}}" wx:key="*this">· {{item}}</view></view>
+    <view class="section-card card"><view class="fold-line" id="log-{{index}}" style="{{focused===index?'background:#daecff':''}}" wx:for="{{appChangelog}}" wx:key="*this">· {{item}}</view></view>
     <view class="footer-note">数据仅供参考 · 欢迎反馈错漏</view>
 </view>

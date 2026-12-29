@@ -84,7 +84,7 @@ const paymentNames = new Set(PAY_METHODS.map(p=>p.name));
 active.forEach(c=>c.other.split(/[\s、，,/|]+/).filter(Boolean).forEach(n=>paymentNames.add(n)));
 function getStats() {
     return {channels:new Set(active.map(c=>meta[c.id].app)).size, provinces:new Set(active.map(c=>c.province)).size,
-        payMethods:paymentNames.size,version:dataset.version,appVersion:'1.0.38'};
+        payMethods:paymentNames.size,version:dataset.version,appVersion:'1.0.39'};
 }
 // 特征按表头排序；号段有证据时用于消歧，证据不足不强行定名。
 const levels = [

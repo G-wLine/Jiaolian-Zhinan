@@ -1,3 +1,4 @@
+const issueFeedback = require('../../utils/issue-feedback');
 const selection = require('../../utils/selection');
 const search = require('../../utils/search.js');
 const cloudData = require('../../utils/cloud-data.js');
@@ -24,6 +25,12 @@ const CAT_LOGO = {
 };
 
 Page({
+    openFeedback: function (e) {
+        const id = e.currentTarget.dataset.id;
+        const channel = id == null ? null : (this._list || []).find(c => String(c.id) === String(id));
+        issueFeedback.start(channel, search.getStats().version, this.data);
+    },
+
     data: {
         keyword: '',
         province: '',

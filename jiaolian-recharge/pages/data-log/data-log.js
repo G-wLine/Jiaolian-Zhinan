@@ -6,7 +6,9 @@ Page({
     data: {
         dataVersions: DATA_VERSIONS,
     },
-    onLoad: function () {
+    onUnload: function(){clearTimeout(this._highlight);},
+    onLoad: function (options={}) {
+        require('../../utils/log-focus').focus(this,this.data.dataVersions,options.target,true);
         const page = this;
         cloudData.ensureLoaded().then(function(){page.setData({stats:search.getStats()});});
     },

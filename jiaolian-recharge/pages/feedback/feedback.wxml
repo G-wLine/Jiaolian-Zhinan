@@ -1,0 +1,94 @@
+<view class="feedback-page">
+    <block wx:if="{{number}}">
+        <text class="heading">已提交 Issue #{{number}}</text>
+        <text class="help" selectable>反馈编号：{{feedbackId}}</text>
+        <text class="help issue-link" selectable>{{issueUrl}}</text>
+        <text wx:if="{{status}}" class="status" selectable>{{status}}</text>
+    </block>
+    <block wx:elif="{{receiptId && !confirmation}}">
+        <text class="heading">有一条反馈待核对</text>
+        <text class="help" selectable>原反馈编号：{{receiptId}}</text>
+        <text class="help">这里只保留原编号，没有保存反馈正文、联系方式或附件。再次打开不会自动提交。</text>
+        <text class="help issue-link" selectable>{{issueListUrl}}</text>
+        <text class="help">也可在 CNB Issues 核对原反馈编号。</text>
+        <text wx:if="{{status}}" class="status" selectable>{{status}}</text>
+        <button type="primary" loading="{{checking}}" disabled="{{checking}}" bindtap="checkReceipt">查询原反馈状态</button>
+        <button disabled="{{checking}}" bindtap="clearAfterWarning">清除本机回执…</button>
+    </block>
+    <block wx:elif="{{receiptError && !confirmation}}">
+        <text class="heading">无法读取本机反馈回执</text>
+        <text class="help">为避免重复创建 Issue，暂不能提交新反馈。请检查设备存储或在 CNB Issues 核对后再试。</text>
+        <text class="help issue-link" selectable>{{issueListUrl}}</text>
+        <button bindtap="loadReceipt">重新读取本机回执</button>
+    </block>
+    <block wx:elif="{{confirmation}}">
+        <text class="heading">确认公开内容</text>
+        <text class="help">点击提交后，以下内容、公开 ID 和附件会出现在公开 Issue。选填联系方式不公开。附件不会自动遮挡，请先检查图片和录屏（含声音）中是否有身份信息、卡号、通知等不宜公开的内容。</text>
+        <text class="field-label">{{title}}</text>
+        <text class="public-preview" selectable>{{body}}</text>
+        <text class="help">提交者 ID（用户自填，未验证）：{{publicId}}</text>
+        <text class="field-label">附件（公开，选填）</text>
+        <view class="media-list" wx:for="{{files}}" wx:key="path">
+            <image wx:if="{{item.kind === 'image'}}" class="media-thumb" src="{{item.path}}" mode="aspectFill" data-index="{{index}}" bindtap="previewMedia" />
+            <view wx:else class="media-thumb video-icon" data-index="{{index}}" bindtap="previewMedia">▶</view>
+            <text class="media-label" data-index="{{index}}" bindtap="previewMedia">{{item.kind === 'video' ? 'MP4 录屏' : '照片'}} {{index + 1}} · 点按预览</text>
+            <button wx:if="{{!confirmation}}" size="mini" class="remove-media" disabled="{{picking}}" data-index="{{index}}" bindtap="removeMedia">移除</button>
+        </view>
+        <view wx:if="{{previewVideo}}" class="video-preview">
+            <video src="{{previewVideo}}" controls />
+            <button size="mini" bindtap="closeVideo">关闭预览</button>
+        </view>
+        <text wx:if="{{status}}" class="status" selectable>{{status}}</text>
+        <view wx:if="{{receiptId && retry}}">
+            <text class="help" selectable>原反馈编号：{{receiptId}}</text>
+            <text class="help issue-link" selectable>{{issueListUrl}}</text>
+            <button loading="{{checking}}" disabled="{{busy || checking}}" bindtap="checkReceipt">查询原反馈状态</button>
+            <button disabled="{{busy || checking}}" bindtap="clearAfterWarning">清除本机回执…</button>
+        </view>
+        <button type="primary" loading="{{busy}}" disabled="{{busy || checking}}" bindtap="submit">{{retry ? '用原内容重试' : '确认并提交到 CNB'}}</button>
+        <button wx:if="{{!retry}}" disabled="{{busy}}" bindtap="edit">返回修改</button>
+    </block>
+    <block wx:else>
+        <text class="heading">反馈问题</text>
+        <text class="help">反馈会在 CNB 公开。本次不会自动带上卡号或读卡日志，也请勿手工填写身份信息。</text>
+        <text class="field-label">标题（公开）</text>
+        <input class="editor-short" value="{{title}}" maxlength="120" data-field="title" bindinput="onInput" />
+        <text class="field-label">反馈内容（公开）</text>
+        <textarea class="editor" maxlength="24000" auto-height value="{{body}}" data-field="body" bindinput="onInput" />
+        <text class="field-label">公开 ID（必填）</text>
+        <input class="editor-short" value="{{publicId}}" maxlength="40" data-field="publicId" placeholder="将随 Issue 公开" bindinput="onInput" />
+        <text class="field-label">联系平台（选填，可自定义）</text>
+        <input class="editor-short" value="{{contactPlatform}}" maxlength="40" data-field="contactPlatform" placeholder="选择常用项或输入平台名称" bindinput="onInput" />
+        <view class="contact-platforms">
+            <button wx:for="{{contactPlatforms}}" wx:key="*this" size="mini" data-platform="{{item}}" bindtap="chooseContactPlatform">{{item}}</button>
+        </view>
+        <text class="field-label">联系账号（选填，不公开）</text>
+        <input class="editor-short" value="{{contact}}" maxlength="200" data-field="contact" placeholder="不要将联系方式填入公开内容" bindinput="onInput" />
+        <view wx:for="{{extraContacts}}" wx:key="id" wx:for-item="entry" wx:for-index="rowIndex">
+            <text class="field-label">联系平台（选填，可自定义）</text>
+            <input class="editor-short" value="{{entry.platform}}" maxlength="40" data-index="{{rowIndex}}" data-field="platform" placeholder="选择常用项或输入平台名称" bindinput="onExtraContactInput" />
+            <view class="contact-platforms">
+                <button wx:for="{{contactPlatforms}}" wx:key="*this" size="mini" data-index="{{rowIndex}}" data-platform="{{item}}" bindtap="chooseContactPlatform">{{item}}</button>
+            </view>
+            <text class="field-label">联系账号（选填，不公开）</text>
+            <input class="editor-short" value="{{entry.account}}" maxlength="200" data-index="{{rowIndex}}" data-field="account" placeholder="不要将联系方式填入公开内容" bindinput="onExtraContactInput" />
+            <button size="mini" data-index="{{rowIndex}}" bindtap="removeContact">删除这条联系方式</button>
+        </view>
+        <button size="mini" bindtap="addContact">添加一条联系方式</button>
+        <text class="field-label">附件（公开，选填）</text>
+        <view class="media-list" wx:for="{{files}}" wx:key="path">
+            <image wx:if="{{item.kind === 'image'}}" class="media-thumb" src="{{item.path}}" mode="aspectFill" data-index="{{index}}" bindtap="previewMedia" />
+            <view wx:else class="media-thumb video-icon" data-index="{{index}}" bindtap="previewMedia">▶</view>
+            <text class="media-label" data-index="{{index}}" bindtap="previewMedia">{{item.kind === 'video' ? 'MP4 录屏' : '照片'}} {{index + 1}} · 点按预览</text>
+            <button wx:if="{{!confirmation}}" size="mini" class="remove-media" disabled="{{picking}}" data-index="{{index}}" bindtap="removeMedia">移除</button>
+        </view>
+        <view wx:if="{{previewVideo}}" class="video-preview">
+            <video src="{{previewVideo}}" controls />
+            <button size="mini" bindtap="closeVideo">关闭预览</button>
+        </view>
+        <text class="help">可添加 JPEG、PNG、WebP、GIF（每张最多 8 MiB）或 MP4 录屏（每段最多 20 MiB），合计最多 4 个。附件会公开，原文件不会自动遮挡。</text>
+        <button wx:if="{{files.length < 4}}" loading="{{picking}}" disabled="{{picking}}" bindtap="addMedia">添加照片或 MP4 录屏</button>
+        <text wx:if="{{status}}" class="status" selectable>{{status}}</text>
+        <button type="primary" disabled="{{picking}}" bindtap="preview">预览公开内容</button>
+    </block>
+</view>

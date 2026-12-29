@@ -5,6 +5,10 @@
       {
         "type": "folder",
         "value": ".workbuddy"
+      },
+      {
+        "type": "folder",
+        "value": "tests"
       }
     ],
     "include": []
