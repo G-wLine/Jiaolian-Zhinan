@@ -113,7 +113,7 @@ class NfcDialog(
             val wave = View(ctx).apply {
                 val gd = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setStroke(Ui.rpx(3f).toInt(), Color.parseColor("#1a73e8"))
+                    setStroke(Ui.rpx(3f).toInt(), Ui.BLUE)
                 }
                 background = gd
                 layoutParams = FrameLayout.LayoutParams(Ui.rpx(80f), Ui.rpx(80f)).apply { gravity = Gravity.CENTER }
@@ -150,7 +150,7 @@ class NfcDialog(
         ringWrap.addView(ring)
         radar.addView(ringWrap)
         scanningView.addView(radar)
-        scanHintText = Ui.text(ctx, "请将交通卡贴近手机背部", 32f, Color.parseColor("#202124"), true).apply {
+        scanHintText = Ui.text(ctx, "请将交通卡贴近手机背部", 32f, Ui.TEXT, true).apply {
             gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(24f) }
         }
         scanningView.addView(scanHintText)
@@ -178,7 +178,7 @@ class NfcDialog(
             minimumHeight=Ui.rpx(48f)
             layoutParams=LinearLayout.LayoutParams(-1,-2).apply { topMargin=Ui.rpx(16f) }
             addView(View(ctx),LinearLayout.LayoutParams(0,1,1f))
-            addView(Ui.text(ctx,title,32f,Color.parseColor("#202124"),true).apply {
+            addView(Ui.text(ctx,title,32f,Ui.TEXT,true).apply {
                 gravity=Gravity.CENTER
                 setSingleLine(true)
             },LinearLayout.LayoutParams(-2,-2))
@@ -195,7 +195,7 @@ class NfcDialog(
         foundView.addView(resultHeading("读取成功"))
         val infoBox = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.rounded(Color.parseColor("#f8f9fa"), 12f)
+            background = Ui.rounded(Ui.BG, 12f)
             setPadding(Ui.rpx(20f), Ui.rpx(12f), Ui.rpx(20f), Ui.rpx(12f))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(20f) }
         }
@@ -208,7 +208,7 @@ class NfcDialog(
                 setPadding(0, Ui.rpx(6f), 0, Ui.rpx(6f))
             }
             row.addView(Ui.text(ctx, label, 23f, Color.parseColor("#9aa0a6")).apply { layoutParams = LinearLayout.LayoutParams(kotlin.math.ceil(paint.measureText("卡片名称")).toInt() + Ui.dp(8f), ViewGroup.LayoutParams.WRAP_CONTENT) })
-            val valueText = Ui.text(ctx, "—", 25f, Color.parseColor("#202124"), true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+            val valueText = Ui.text(ctx, "—", 25f, Ui.TEXT, true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
             fRows[label] = row to valueText
             row.addView(valueText)
             if (label == "卡片名称") {
@@ -268,7 +268,7 @@ class NfcDialog(
         }
         moreButton=Ui.text(ctx,"显示更多信息",24f,Ui.BLUE,true).apply {
             gravity=Gravity.CENTER
-            background=Ui.rounded(Color.parseColor("#EEF4FC"),12f)
+            background=Ui.rounded(Ui.LIGHTBLUE,12f)
             setSingleLine(true)
             setPadding(Ui.rpx(4f),Ui.rpx(20f),Ui.rpx(4f),Ui.rpx(20f))
         }
@@ -290,15 +290,15 @@ class NfcDialog(
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(12f) }
             setOnClickListener {
                 val log = ReadLog.view(intentLogText,full=true)
-                val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.parseColor("#1a1a1a")); setPadding(Ui.rpx(24f), Ui.rpx(16f), Ui.rpx(24f), Ui.rpx(16f)) }
+                val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; background=Ui.rounded(Ui.WHITE,28f); setPadding(Ui.rpx(24f), Ui.rpx(16f), Ui.rpx(24f), Ui.rpx(16f)) }
                 val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-                head.addView(Ui.text(ctx, "APDU 记录(${log.count} 项)", 24f, Color.parseColor("#ffffff"), true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
-                val copyBtn = Ui.text(ctx, "复制", 24f, Ui.BLUE).apply { setTextColor(Color.parseColor("#8ab4f8")); setPadding(Ui.rpx(16f),0,0,0); setOnClickListener {
+                head.addView(Ui.text(ctx, "APDU 记录(${log.count} 项)", 28f, Ui.TEXT, true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+                val copyBtn = Ui.text(ctx, "复制", 24f, Ui.BLUE).apply { setPadding(Ui.rpx(16f),0,0,0); setOnClickListener {
                     val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("APDU", log.clipboard()))
                     Toast.makeText(ctx, "APDU 记录已复制", Toast.LENGTH_SHORT).show()
                 } }
-                val shareBtn = Ui.text(ctx, "分享", 24f, Color.parseColor("#8ab4f8")).apply {
+                val shareBtn = Ui.text(ctx, "分享", 24f, Ui.BLUE).apply {
                     setPadding(Ui.rpx(16f),0,0,0)
                     setOnClickListener {
                         AlertDialog.Builder(ctx)
@@ -318,8 +318,11 @@ class NfcDialog(
                 head.addView(copyBtn)
                 head.addView(shareBtn)
                 box.addView(head)
-                box.addView(Ui.text(ctx, "含完整卡片信息和交易记录，请谨慎分享。长按可选字复制", 20f, Color.parseColor("#9aa0a6")).apply { setPadding(0, Ui.rpx(6f), 0, Ui.rpx(4f)) })
-                val scroller = ScrollView(ctx).apply { setBackgroundColor(Color.parseColor("#1a1a1a")) }
+                box.addView(Ui.text(ctx, "含完整卡片信息和交易记录，请谨慎分享。长按可选字复制", 23f, Ui.TEXT2).apply { setPadding(0, Ui.rpx(6f), 0, Ui.rpx(4f)) })
+                val scroller = ScrollView(ctx).apply {
+                    background=Ui.rounded(Color.parseColor("#1a1a1a"),12f)
+                    setPadding(Ui.rpx(14),Ui.rpx(8),Ui.rpx(14),Ui.rpx(8))
+                }
                 val body=SpannableStringBuilder()
                 fun addText(value:String,color:String) {
                     if(value.isEmpty()) return
@@ -785,7 +788,7 @@ class NfcDialog(
     private fun setRow(label: String, value: String,fallback:String="未读到") {
         val (row, tv) = fRows[label] ?: return
         tv.text = displayText(value).takeUnless { it.isBlank() || it=="—" } ?: fallback
-        tv.setTextColor(Color.parseColor("#202124"))
+        tv.setTextColor(Ui.TEXT)
         row.setOnClickListener(null)
         row.visibility = View.VISIBLE
     }

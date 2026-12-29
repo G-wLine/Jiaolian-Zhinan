@@ -108,9 +108,9 @@ internal object TripExportDialog {
         val key=editingDraft?.id ?: draftId.ifBlank { java.util.UUID.randomUUID().toString() }
         val dialog=Dialog(ctx)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val ink=Color.parseColor("#142C47")
-        val gray=Color.parseColor("#53677D")
-        val blue=Color.parseColor("#175CCA")
+        val ink=Ui.TEXT
+        val gray=Ui.TEXT2
+        val blue=Ui.BLUE
         fun dp(n:Int)=Ui.dp(n.toFloat())
         val landscape=ctx.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE
         var fareKey:Pair<String,String>?=null
@@ -138,7 +138,7 @@ internal object TripExportDialog {
         fun row()=Ui.linear(ctx,false).apply { gravity=Gravity.CENTER_VERTICAL }
         fun View.pad(x:Int,y:Int)=setPadding(dp(x),dp(y),dp(x),dp(y))
         val panel=Ui.linear(ctx,true).apply {
-            background=Ui.rounded(Color.parseColor("#F2F6FC"),38f)
+            background=Ui.rounded(Ui.BG,28f)
             pad(12,8)
             isFocusableInTouchMode=true
         }
@@ -287,7 +287,7 @@ internal object TripExportDialog {
                 setTextColor(ink)
                 setHintTextColor(gray)
                 if(i==11)hint="YYYY-MM-DD"
-                background=Ui.rounded(Color.WHITE,12f)
+                background=InnerUi.fieldBackground()
                 pad(7,2)
                 minHeight=dp(rowHeight-4)
                 setSingleLine(true)
@@ -353,7 +353,7 @@ internal object TripExportDialog {
                     textSize=13f
                     setTextColor(ink)
                     setHintTextColor(gray)
-                    background=Ui.rounded(Color.WHITE,12f)
+                    background=InnerUi.fieldBackground()
                     pad(7,2)
                     minHeight=dp(rowHeight-4)
                     setSingleLine(true)
@@ -651,7 +651,7 @@ internal object TripExportDialog {
                                 else -> ink
                             })
                             if(!item.heading) {
-                                background=Ui.rounded(Color.parseColor("#f1f3f5"),12f)
+                                background=Ui.rounded(Ui.BG,12f)
                                 setOnClickListener { choose(item) }
                                 if(android.os.Build.VERSION.SDK_INT>=26 && textWidth>available)tooltipText=item.text
                             }
@@ -906,14 +906,14 @@ internal object TripExportDialog {
         val storage=prefs(ctx)
         val dialog=Dialog(ctx)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val blue=Color.parseColor("#175CCA")
-        val ink=Color.parseColor("#142C47")
-        val gray=Color.parseColor("#53677D")
+        val blue=Ui.BLUE
+        val ink=Ui.TEXT
+        val gray=Ui.TEXT2
         fun dp(n:Int)=Ui.dp(n.toFloat())
         fun label(text:String,size:Float,color:Int=ink,bold:Boolean=false)=Ui.text(ctx,text,size*2,color,bold)
         val layout=Ui.linear(ctx,true).apply {
             setPadding(dp(14),dp(10),dp(14),dp(10))
-            background=Ui.rounded(Color.parseColor("#F2F6FC"),38f)
+            background=Ui.rounded(Ui.BG,28f)
         }
         val header=Ui.linear(ctx,false).apply { gravity=Gravity.CENTER_VERTICAL }
         header.addView(label("面条站暂存列表",18f,ink,true),LinearLayout.LayoutParams(0,WRAP_CONTENT,1f))

@@ -2,7 +2,6 @@ package com.example.jiaolian
 
 import android.app.AlertDialog
 import android.content.Context
-import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.TextView
@@ -27,14 +26,15 @@ internal object IssueFeedback {
         val message=TextView(ctx).apply {
             text="上次反馈没有收到可核对的提交结果。请先在 CNB 按以下原反馈编号核查；本机没有保留正文、联系方式或附件副本用于重试。\n\n$id"
             setTextIsSelectable(true)
-            setPadding(Ui.dp(24f),Ui.dp(12f),Ui.dp(24f),0)
+            setTextColor(Ui.TEXT2)
+            setPadding(0,Ui.dp(12f),0,0)
         }
-        val content=LinearLayout(ctx).apply { orientation=LinearLayout.VERTICAL; addView(message) }
-        val check=Button(ctx).apply { text="查询原反馈状态" }
-        val browse=Button(ctx).apply { text="打开 CNB Issue 列表" }
+        val content=InnerUi.section(ctx,"反馈编号").apply { addView(message) }
+        val check=InnerUi.action(ctx,primary=true).apply { text="查询原反馈状态" }
+        val browse=InnerUi.action(ctx).apply { text="打开 CNB Issue 列表" }
         content.addView(check)
         content.addView(browse)
-        val dialog=AlertDialog.Builder(ctx).setTitle("上次反馈待核实").setView(content)
+        val dialog=AlertDialog.Builder(ctx).setTitle("上次反馈待核实").setView(InnerUi.scroll(ctx,InnerUi.body(ctx).apply { addView(content) }))
             .setNegativeButton("先保留",null).setPositiveButton("不再保留",null).show()
         browse.setOnClickListener {
             val intent=android.content.Intent(android.content.Intent.ACTION_VIEW,
@@ -88,16 +88,30 @@ internal object IssueFeedback {
         val version=runCatching { ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName }.getOrNull().orEmpty()
         val title=EditText(ctx).apply { hint="问题标题（必填）"; setSingleLine(true) }
         val publicId=EditText(ctx).apply { hint="你的 ID（必填，将公开）"; setSingleLine(true) }
+        val platforms=listOf("微信","QQ","邮箱","手机号","Telegram","Signal","WhatsApp","企业微信","钉钉")
         fun platformInput()=android.widget.AutoCompleteTextView(ctx).apply {
-            hint="联系平台（选填，可自定义）"
+            InnerUi.field(this)
+            hint="联系平台 · 点击选择或自行输入"
             setSingleLine(true)
             threshold=1
             filters=arrayOf(android.text.InputFilter.LengthFilter(40))
-            setAdapter(android.widget.ArrayAdapter(ctx,android.R.layout.simple_dropdown_item_1line,
-                listOf("微信","QQ","邮箱","手机号","Telegram","Signal","WhatsApp","企业微信","钉钉")))
-            setOnClickListener { showDropDown() }
+            setDropDownBackgroundDrawable(Ui.rounded(Ui.WHITE,16f,2,Ui.BORDER))
+            fun allPlatforms()=android.widget.ArrayAdapter(
+                android.view.ContextThemeWrapper(ctx,android.R.style.Theme_Material_Light),
+                android.R.layout.simple_dropdown_item_1line, platforms)
+            setAdapter(allPlatforms())
+            fun openMenu() {
+                if (!isAttachedToWindow || !hasFocus()) return
+                // A prior custom entry may have left the adapter filtered to zero rows.
+                setAdapter(allPlatforms())
+                showDropDown()
+            }
+            setOnClickListener { openMenu() }
+            setOnFocusChangeListener { _,focused -> if(focused) post { openMenu() } else dismissDropDown() }
+            setOnItemClickListener { _,_,_,_ -> dismissDropDown() }
         }
         fun accountInput()=EditText(ctx).apply {
+            InnerUi.field(this)
             hint="联系账号（选填，不公开）"; setSingleLine(true)
             filters=arrayOf(android.text.InputFilter.LengthFilter(200))
         }
@@ -105,14 +119,16 @@ internal object IssueFeedback {
         val contact=accountInput()
         val contactExtras=mutableListOf<Pair<EditText,EditText>>()
         val extraArea=LinearLayout(ctx).apply { orientation=LinearLayout.VERTICAL }
-        val addContact=Button(ctx).apply {
+        val addContact=InnerUi.action(ctx).apply {
             text="添加一条联系方式"
             setOnClickListener {
                 val platform=platformInput()
                 val account=accountInput()
                 val fields:Pair<EditText,EditText> = platform to account
-                val row=LinearLayout(ctx).apply { orientation=LinearLayout.VERTICAL }
-                val remove=Button(ctx).apply {
+                val row=Ui.linear(ctx).apply {
+                    setPadding(0,Ui.rpx(18),0,0)
+                }
+                val remove=InnerUi.action(ctx,danger=true).apply {
                     text="删除这条联系方式"
                     setOnClickListener {
                         contactExtras.remove(fields)
@@ -136,8 +152,8 @@ internal object IssueFeedback {
         val sections=readLog?.sections.orEmpty()
         val selected=BooleanArray(sections.size){true}
         val include=CheckBox(ctx).apply { text="附带本次读卡日志"; isChecked=sections.isNotEmpty() }
-        val choose=Button(ctx)
-        val viewLog=Button(ctx).apply { text="查看所选日志全文" }
+        val choose=InnerUi.action(ctx)
+        val viewLog=InnerUi.action(ctx).apply { text="查看所选日志全文" }
         fun chosen()=if(include.isChecked) sections.filterIndexed { i,_->selected[i] } else emptyList()
         fun refreshChoice() {
             choose.text="预览／选段（${selected.count { it }}/${sections.size}）"
@@ -165,8 +181,8 @@ internal object IssueFeedback {
         }
         val media=mutableListOf<FeedbackMedia>()
         val mediaRows=LinearLayout(ctx).apply { orientation=LinearLayout.VERTICAL }
-        val addMedia=Button(ctx).apply { text="添加图片或 MP4 录屏" }
-        val review=Button(ctx).apply { text="预览并提交" }
+        val addMedia=InnerUi.action(ctx).apply { text="添加图片或 MP4 录屏" }
+        val review=InnerUi.action(ctx,primary=true).apply { text="预览公开内容" }
         var picking=false
         var closed=false
         fun activity(context:Context):MainActivity? = when(context) {
@@ -181,11 +197,14 @@ internal object IssueFeedback {
             for(item in media) {
                 mediaRows.addView(LinearLayout(ctx).apply {
                     orientation=LinearLayout.HORIZONTAL
-                    addView(Button(ctx).apply {
+                    gravity=android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0,Ui.rpx(14),0,0)
+                    addView(InnerUi.action(ctx).apply {
                         text="预览 ${media.indexOf(item)+1}：${item.displayName}（${item.sizeLabel}）"
                         setOnClickListener { item.preview(ctx) }
                     },LinearLayout.LayoutParams(0,-2,1f))
-                    addView(Button(ctx).apply {
+                    addView(InnerUi.action(ctx,danger=true).apply {
+                        layoutParams=LinearLayout.LayoutParams(-2,-2).apply { marginStart=Ui.rpx(12) }
                         text="移除"
                         setOnClickListener {
                             media.remove(item)
@@ -223,39 +242,36 @@ internal object IssueFeedback {
                 Toast.makeText(ctx,"无法打开系统文件选择器",Toast.LENGTH_SHORT).show()
             }
         }
-        val preview=ScrollView(ctx).apply {
-            setPadding(Ui.dp(16f),0,Ui.dp(16f),0)
-            addView(LinearLayout(ctx).apply {
-                orientation=LinearLayout.VERTICAL
+        listOf(title,editor,publicId).forEach(InnerUi::field)
+        editor.minLines=5
+        val preview=InnerUi.scroll(ctx,InnerUi.body(ctx).apply {
+            addView(InnerUi.section(ctx,"公开反馈","标题、正文和 ID 将在 CNB 公开。ID 由你填写，未经验证。请勿填写真实姓名、证件号码或联系方式。").apply {
                 addView(title)
+                addView(editor)
                 addView(publicId)
-                addView(TextView(ctx).apply { text="ID 会随 Issue 公开，属于自填信息、未经验证。请勿使用手机号等个人信息。" })
+            })
+            if(sections.isNotEmpty()) addView(InnerUi.section(ctx,"读卡日志","选中的段落将随反馈公开。").apply {
+                addView(include)
+                addView(choose)
+                addView(viewLog)
+                if(sections.any { it.content.contains("占位") })
+                    addView(InnerUi.note(ctx,"日志中的身份字段已换成占位值，并逐段注明。你可以保留或取消这些段落。"))
+            })
+            addView(InnerUi.section(ctx,"公开附件（选填）","最多 4 个。JPEG、PNG、WebP、GIF 每张不超过 8 MiB，MP4 每段不超过 20 MiB。原文件会公开，请先遮挡个人信息并检查录屏声音。").apply {
+                addView(addMedia)
+                addView(mediaRows)
+            })
+            addView(InnerUi.section(ctx,"私密联系方式（选填）","仅供反馈处理人员联系你，不会写入公开 Issue。").apply {
                 addView(contactPlatform)
                 addView(contact)
                 addView(extraArea)
                 addView(addContact)
-                addView(TextView(ctx).apply { text="联系方式仅供反馈处理人员联系你，不写入公开 Issue。" })
-                addView(editor,LinearLayout.LayoutParams(-1,-2))
-                if(sections.isNotEmpty()) {
-                    addView(include)
-                    addView(choose)
-                    addView(viewLog)
-                }
-                if(sections.any { it.content.contains("占位") }) addView(TextView(ctx).apply {
-                    text="日志中的身份字段已换成占位值，并逐段注明；不记录原值。你可以保留或取消这些段落。"
-                    setPadding(0,Ui.dp(6f),0,Ui.dp(10f))
-                })
-                addView(TextView(ctx).apply {
-                    text="可选附件：最多 4 个，JPEG／PNG／WebP／GIF 每张不超过 8 MiB，MP4 每段不超过 20 MiB。附件会随 Issue 公开；请先预览并遮盖画面中的个人信息，注意录屏音频和图片原文件可能也含隐私。"
-                })
-                addView(addMedia)
-                addView(mediaRows)
-                addView(review)
-            },LinearLayout.LayoutParams(-1,-2))
-        }
+            })
+            addView(review)
+        })
         val dialog=AlertDialog.Builder(ctx).setTitle("反馈问题")
-            .setMessage("请核对将公开的反馈和所选日志。请勿填写持卡人姓名、身份证件号码等个人身份信息。")
             .setView(preview).setNegativeButton("取消",null).show()
+        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         dialog.setOnDismissListener {
             closed=true
             media.forEach { it.file.delete() }
@@ -280,14 +296,15 @@ internal object IssueFeedback {
             }
             val textView=TextView(ctx).apply {
                 text=report.publicPreview()
+                setTextColor(Ui.TEXT2)
+                setTextIsSelectable(true)
                 setPadding(Ui.dp(16f),Ui.dp(10f),Ui.dp(16f),Ui.dp(10f))
             }
             val attachments=media.toList()
-            val reviewContent=LinearLayout(ctx).apply {
-                orientation=LinearLayout.VERTICAL
+            val reviewContent=InnerUi.section(ctx,"公开反馈").apply {
                 addView(textView)
                 attachments.forEachIndexed { index,item ->
-                    addView(Button(ctx).apply {
+                    addView(InnerUi.action(ctx).apply {
                         text="公开附件 ${index+1}：${item.displayName}（${item.sizeLabel}），点击预览"
                         setOnClickListener { item.preview(ctx) }
                     })
@@ -295,12 +312,16 @@ internal object IssueFeedback {
             }
             val confirm=AlertDialog.Builder(ctx).setTitle("CNB 公开预览")
                 .setMessage(if(report.contact.isBlank() && report.extraContacts.isEmpty()) "以下内容和附件会公开。" else "以下内容和附件会公开；联系方式不会公开。")
-                .setView(ScrollView(ctx).apply { addView(reviewContent) })
+                .setView(InnerUi.scroll(ctx,InnerUi.body(ctx).apply { addView(reviewContent) }))
                 .setNegativeButton("返回修改",null).setPositiveButton("确认提交",null).show()
             var attempt:FeedbackAttempt?=null
             var lastStage:IssueFeedbackApi.Result.Stage?=null
             val sendButton=confirm.getButton(AlertDialog.BUTTON_POSITIVE)
             val backButton=confirm.getButton(AlertDialog.BUTTON_NEGATIVE)
+            sendButton.setTextColor(Ui.WHITE)
+            sendButton.background=Ui.rounded(Ui.BLUE,12f)
+            sendButton.setPadding(Ui.rpx(24),Ui.rpx(10),Ui.rpx(24),Ui.rpx(10))
+            backButton.setTextColor(Ui.TEXT2)
             backButton.setOnClickListener {
                 val prior=attempt
                 if(prior==null || lastStage!=IssueFeedbackApi.Result.Stage.FINAL)confirm.dismiss()
@@ -314,6 +335,7 @@ internal object IssueFeedback {
                 val submission=attempt ?: FeedbackAttempt(UUID.randomUUID().toString(),report,attachments).also { attempt=it }
                 confirm.setCancelable(false)
                 sendButton.isEnabled=false
+                sendButton.alpha=0.55f
                 sendButton.text="提交中…"
                 backButton.isEnabled=false
                 Thread {
@@ -342,6 +364,7 @@ internal object IssueFeedback {
                         } else if(result is IssueFeedbackApi.Result.Failure) {
                             lastStage=result.stage
                             sendButton.isEnabled=true
+                            sendButton.alpha=1f
                             sendButton.text=if(result.stage==IssueFeedbackApi.Result.Stage.ATTACHMENTS) "重试附件并提交" else "重试原内容"
                             backButton.isEnabled=true
                             backButton.text=if(result.stage==IssueFeedbackApi.Result.Stage.FINAL) "暂不重试" else "返回修改"

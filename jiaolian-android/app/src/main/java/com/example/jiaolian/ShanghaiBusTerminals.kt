@@ -12,21 +12,8 @@ internal object ShanghaiBusTerminals {
         val global:List<String>,
         val observations:Map<String,List<Observation>>
     )
-    private val aliases=mapOf(
-        "久誉JY-0712" to listOf("712","一体机"),
-        "美格泰MGT-GJA-D10" to listOf("美格泰","D10"),
-        "强生QSG-A4" to listOf("A4"),
-        "美格泰MGT-GJA-D10-1" to listOf("美格泰-1","D10-1"),
-        "强生QSG-S4" to listOf("S4","强生手持"),
-        "强生QSG-A3" to listOf("A3"),
-        "华铭ZCPOS2016-1" to listOf("华铭"),
-        "华虹计通POS-1100-VIII(Ⅱ)" to listOf("华虹"),
-        "久誉JY-0708" to listOf("708","久誉手持")
-    )
     private fun key(text:String)=Normalizer.normalize(text,Normalizer.Form.NFKC)
         .replace(Regex("\\s+"),"").lowercase(Locale.ROOT)
-    internal fun aliasesFor(model:String):List<String> = aliases[model].orEmpty()
-    private val aliasKeys=aliases.mapValues { (model,names)->(names+model).map(::key) }
     private val table by lazy { parse(DataStore.assetText("shanghai-bus-terminals.tsv")) }
     private val sortedLines by lazy { TripExportPicker.ordered(emptyList(),table.lines) }
 
@@ -50,7 +37,7 @@ internal object ShanghaiBusTerminals {
             }
         }
         val global=frequency.sortedWith(compareByDescending<Pair<String,Int>> { it.second }.thenBy { it.first })
-            .map { it.first }.distinct().ifEmpty { listOf(fallback)+aliases.keys.filterNot { it==fallback } }
+            .map { it.first }.distinct().ifEmpty { listOf(fallback)+TerminalModelSearch.scopedModels("31010001").filterNot { it==fallback } }
         val order=global.withIndex().associate { it.value to it.index }
         val ranked=observed.mapValues { (_,models)->models.sortedWith(
             compareByDescending<Observation> { it.latest }.thenByDescending { it.count }
@@ -77,11 +64,6 @@ internal object ShanghaiBusTerminals {
     fun suggestions(line:String,query:String):List<String> = suggestions(table,line,query)
     internal fun suggestions(data:Table,line:String,query:String):List<String> {
         val models=(lineModels(data,line).map { it.model }+data.global).distinct()
-        val needle=key(query)
-        if(needle.isEmpty())return models
-        val exact=models.filter { needle in aliasKeys[it].orEmpty() }
-        // D10's shorter alias can surface both product versions, while D10-1 remains specific.
-        val partial=models.filter { model-> aliasKeys[model].orEmpty().any { needle in it } }
-        return (exact+partial).distinct()
+        return TerminalModelSearch.search("31010001",models,query)
     }
 }

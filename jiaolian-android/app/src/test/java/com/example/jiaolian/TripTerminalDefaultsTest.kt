@@ -10,6 +10,26 @@ class TripTerminalDefaultsTest {
     @Before fun load() { DataStore.testAssets={java.io.File("src/main/assets",it).readText()} }
     @After fun clear() { DataStore.testAssets=null }
 
+    @Test fun jinhuaBusesUse09XOnlyOnNumberedBLinesWithoutConclusiveEvidence() {
+        val standard="渤海化学FJZ-09X"
+        val other="渤海化学FJZ-215"
+        for (route in listOf("B1","Ｂ２路","b 13 路","B1支线")) {
+            assertEquals(standard,TripTerminalDefaults.default("3307","金华公交",route))
+            val field=TripTerminalDefaults.fieldDefault("3307","33070001",route,"2026-12-29")
+            assertEquals(standard,field)
+            assertFalse(TripTerminalDefaults.pendingModel(field))
+            assertEquals(standard,TripTerminalDefaults.ranked("3307","金华公交",route,"").first().model)
+        }
+        for (route in listOf("BRT","B站","B","12路","B1站","市政府","")) {
+            assertEquals("",TripTerminalDefaults.default("3307","金华公交",route))
+        }
+        assertEquals("",TripTerminalDefaults.default("3307","33070003","B1路","2026-12-29"))
+        assertEquals("",TripTerminalDefaults.default("3307","33070002","B1路","2026-12-29"))
+        assertEquals("",TripTerminalDefaults.default("1101","北京公交","B1路"))
+        val actual=listOf(TripTerminalDefaults.Sighting(other,listOf(Period(20261229)),1))
+        assertEquals(other,TripTerminalDefaults.confirmedModel("33070001","B1路",20261229,actual))
+    }
+
     @Test fun readsWorkbookEvidenceWithoutUsingOtherSystems() {
         assertEquals("华录智达VPS2000",TripTerminalDefaults.default("1101","北京公交","118路","2026-08-31"))
         assertEquals("华录智达VPS2000",TripTerminalDefaults.default("1101","11010001","118路","2026-08-31"))

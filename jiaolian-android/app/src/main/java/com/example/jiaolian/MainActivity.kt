@@ -375,12 +375,7 @@ class MainActivity : AppCompatActivity() {
     private fun showCrashPage(e: Throwable) {
         val msg = "${e.javaClass.simpleName}: ${e.message}\n\n" +
             e.stackTrace.take(12).joinToString("\n") { "  ${it.fileName}:${it.lineNumber} ${it.methodName}" }
-        val tv = TextView(this).apply {
-            text = "崩溃：\n$msg"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); setTextColor(Color.RED)
-            setPadding(30, 30, 30, 30)
-        }
-        setContentView(tv)
+        setContentView(InnerUi.errorPage(this,msg))
     }
 
     private fun onCreateReal(savedInstanceState: Bundle?) {
@@ -566,7 +561,7 @@ class MainActivity : AppCompatActivity() {
         fun addBack(parent: ViewGroup, tag: String) {
             if (parent.getChildAt(0)?.getTag(0x7F000001) == tag) return
             val back = TextView(this).apply {
-                text = "← 返回"; textSize = 16f; setTextColor(Ui.BLUE)
+                text = "‹ 返回"; textSize = 15f; minHeight = Ui.dp(44f); gravity = Gravity.CENTER_VERTICAL; setTextColor(Ui.BLUE)
                 setPadding(Ui.rpx(24f), Ui.rpx(16f), Ui.rpx(24f), Ui.rpx(16f))
                 setBackgroundColor(Ui.WHITE)
                 setTag(0x7F000001, tag)
@@ -603,11 +598,13 @@ class MainActivity : AppCompatActivity() {
         val page = Ui.linear(this, true).apply { setPadding(Ui.rpx(24f), Ui.statusBarHeight + Ui.rpx(24f), Ui.rpx(24f), Ui.rpx(60f)) }
         // 详情页标题栏：← 返回 + 城市名（对齐小程序导航栏）
         val bar = Ui.linear(this, false).apply {
-            setBackgroundColor(Color.WHITE)
+            background = Ui.rounded(Ui.WHITE,20f)
+            minimumHeight = Ui.dp(46f)
+            layoutParams = LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=Ui.rpx(20) }
             gravity = Gravity.CENTER_VERTICAL
             setPadding(Ui.rpx(16f), Ui.rpx(10f), Ui.rpx(16f), Ui.rpx(10f))
         }
-        bar.addView(Ui.text(this, "‹ 返回", 26f, Ui.BLUE).apply { setOnClickListener { onBackPressedDispatcher.onBackPressed() } })
+        bar.addView(Ui.text(this, "‹ 返回", 28f, Ui.BLUE).apply { minHeight=Ui.dp(44f);gravity=Gravity.CENTER_VERTICAL;setOnClickListener { onBackPressedDispatcher.onBackPressed() } })
         val title = Ui.text(this, c.city.ifBlank { c.province }.ifBlank { "渠道详情" }, 28f, Color.parseColor("#202124"), true).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f); gravity = Gravity.CENTER
         }
@@ -680,7 +677,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (c.placeholder || c.closed) appCard.addView(fieldLabel(if (c.closed) "暂停服务" else "暂未收录适用渠道"))
         else appCard.addView(Ui.text(this, jumpLabel, 24f, Color.parseColor(jumpColor)).apply {
-            background = Ui.rounded(Color.parseColor(jumpBg), 100f)
+            background = Ui.rounded(Color.parseColor(jumpBg), 12f)
             setPadding(Ui.rpx(20f), Ui.rpx(10f), Ui.rpx(20f), Ui.rpx(10f))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(16f) }
             setOnClickListener { openAppChannel(c, cat) }
@@ -959,6 +956,9 @@ class MainActivity : AppCompatActivity() {
         hero.addView(Ui.text(this, "数据版本 ${DataStore.version} · APP版本 ${packageManager.getPackageInfo(packageName,0).versionName}", 24f, Ui.MUTED).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(12f) } })
         hero.addView(Ui.text(this, "AOSP适用，截至2026年11月 · 本地数据", 24f, Ui.MUTED).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(6f) } })
         if (key == "privacy") hero.addView(Ui.text(this, "隐私政策版本 ${PrivacyStore.CONTENT_VERSION}", 24f, Ui.MUTED).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(6f) } })
+        hero.layoutParams = (hero.layoutParams as LinearLayout.LayoutParams).apply {
+            setMargins(Ui.rpx(24), Ui.rpx(20), Ui.rpx(24), Ui.rpx(20))
+        }
         aboutPageContent.addView(hero)
 
         // section-card：内容
@@ -1007,13 +1007,13 @@ class MainActivity : AppCompatActivity() {
             })
         }
         if (key == "about" && BuildConfig.UPDATE_MANIFEST_URL.isNotBlank()) {
-            card.addView(android.widget.Button(this).apply {
+            card.addView(InnerUi.action(this,primary=true).apply {
                 text = "检查更新"
                 setOnClickListener { checkForUpdate(manual = true) }
             })
         }
         if (key == "about" && BuildConfig.UPDATE_CHANNEL == "test" && BuildConfig.UPDATE_MANIFEST_URL.isNotBlank()) {
-            if (CnbUpdateTokenStore.supported()) card.addView(android.widget.Button(this).apply {
+            if (CnbUpdateTokenStore.supported()) card.addView(InnerUi.action(this,danger=true).apply {
                 text = "清除下载授权"
                 setOnClickListener {
                     AlertDialog.Builder(this@MainActivity).setTitle("清除本机下载授权？")
@@ -1028,9 +1028,12 @@ class MainActivity : AppCompatActivity() {
         if (key == "privacy" && BuildConfig.UPDATE_CHANNEL == "test") {
             card.addView(Ui.text(this, "测试版补充：你主动选择在 App 内下载并输入只读令牌时，令牌只发送到 CNB 授权接口。你可以选择由 Android 加密保存在本机供后续下载使用，也可在「关于」里清除。安装由 Android 确认。", 25f, Ui.TEXT2))
         }
+        card.layoutParams = (card.layoutParams as LinearLayout.LayoutParams).apply {
+            setMargins(Ui.rpx(24), 0, Ui.rpx(24), Ui.rpx(20))
+        }
         aboutPageContent.addView(card)
         if (key == "privacy" && PrivacyStore.isAgreed(this)) {
-            aboutPageContent.addView(Ui.text(this, "撤销同意并退出", 26f, Ui.BLUE).apply {
+            aboutPageContent.addView(Ui.text(this, "撤销同意并退出", 26f, Ui.RED).apply {
                 background = Ui.rounded(Color.WHITE, 20f); gravity = Gravity.CENTER
                 setPadding(Ui.rpx(30f), Ui.rpx(20f), Ui.rpx(30f), Ui.rpx(20f))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = Ui.rpx(20f) }

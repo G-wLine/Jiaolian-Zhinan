@@ -14,7 +14,7 @@ android {
         applicationId "com.zhinan.jiaolian"
         minSdk 21
         targetSdk 34
-        versionCode 169
+        versionCode 170
         versionName "1.0.39"
         buildConfigField "String", "FEEDBACK_ENDPOINT", groovy.json.JsonOutput.toJson(rootProject.file("feedback-endpoint.txt").with { it.isFile() ? it.text.trim() : "" })
         resValue "string", "jiaolian_app_label", "交联指南"

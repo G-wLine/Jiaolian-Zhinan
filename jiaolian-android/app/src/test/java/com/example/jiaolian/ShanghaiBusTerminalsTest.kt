@@ -3,8 +3,12 @@ package com.example.jiaolian
 import java.io.File
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.Before
+import org.junit.After
 
 class ShanghaiBusTerminalsTest {
+    @Before fun load() { DataStore.testAssets={File("src/main/assets",it).readText()} }
+    @After fun clear() { DataStore.testAssets=null }
     private val table by lazy {
         val file=listOf(File("src/main/assets/shanghai-bus-terminals.tsv"),
             File("app/src/main/assets/shanghai-bus-terminals.tsv")).first { it.exists() }

@@ -43,9 +43,9 @@ internal object TripDialog {
              onAppNameToggle:((CardPage,Boolean)->Unit)?=null,onAppNumberToggle:((CardPage,Boolean)->Unit)?=null, readLog:FeedbackReadLog?=null) {
         val dialog=ComponentDialog(ctx)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val ink=Color.parseColor("#142C47")
-        val gray=Color.parseColor("#53677D")
-        val blue=Color.parseColor("#175CCA")
+        val ink=Ui.TEXT
+        val gray=Ui.TEXT2
+        val blue=Ui.BLUE
         val green=Color.parseColor("#047765")
         fun dp(v:Int)=Ui.dp(v.toFloat())
         fun box(vertical:Boolean=false)=Ui.linear(ctx,vertical).apply {
@@ -65,7 +65,7 @@ internal object TripDialog {
         }
         fun LinearLayout.space(v:Int)=addView(View(ctx),1,dp(v))
         val shell=box(true).apply {
-            background=Ui.rounded(Color.parseColor("#F2F6FC"),38f)
+            background=Ui.rounded(Ui.BG,28f)
             pad(15,12)
         }
         val pack=TripCardPack(ctx)
@@ -227,7 +227,7 @@ internal object TripDialog {
             }
         }
         dialog.onBackPressedDispatcher.addCallback(dialog,backCallback)
-        val selectedTint=Color.parseColor("#DFECFF")
+        val selectedTint=Ui.LIGHTBLUE
         val selectionBackgrounds=mutableMapOf<View,android.graphics.drawable.Drawable?>()
         fun headerActions() {
             val records=selectedTab==1
@@ -392,7 +392,7 @@ internal object TripDialog {
         val scroll=ScrollView(ctx).apply { addView(list); isVerticalScrollBarEnabled=false }
         shell.addView(scroll,LinearLayout.LayoutParams(MATCH_PARENT,0,1f))
         fun card(container:LinearLayout=list)=RecordBlock().apply {
-            background=Ui.rounded(Color.WHITE,26f)
+            background=Ui.rounded(Color.WHITE,20f)
             pad(13,13)
             container.addView(this,MATCH_PARENT,WRAP_CONTENT)
             container.space(10)

@@ -15,6 +15,8 @@ internal object TripTerminalDefaults {
         .replace(Regex("\\s+"),"").lowercase(Locale.ROOT)
     private val numerical=Regex("[0-9]+")
     private const val SHANGHAI_BUS="31010001"
+    private const val JINHUA_BUS="33070001"
+    private val jinhuaBLine=Regex("b[0-9]+[a-z]?路?(?:支线|区间)?")
     private const val SUZHOU_BUS="32050001"
     private const val SUZHOU_HUAJIE="华捷HJ-G70"
     // Workbook 系统时间表: other models last seen 2022-08-06; first newer-only
@@ -70,16 +72,6 @@ internal object TripTerminalDefaults {
             }
             id to Timeline(row["city"].asString,row["name"].asString,routes)
         }
-    private val formerModelNames by lazy {
-        runCatching {
-            JsonParser.parseString(DataStore.assetText("trip-terminal-model-aliases.json")).asJsonObject
-                .entrySet().associate { (name, former) -> name to former.asString }
-        }.getOrDefault(emptyMap())
-    }
-
-    private val generalAliases=mapOf("渤海化学FJZ-09X" to listOf("环球鸡蛋","09X"),
-        "渤海化学FJZ-211" to listOf("环球反人类","刷屏","211"))
-
     internal fun parse(raw:String):Map<String,SystemRow> = JsonParser.parseString(raw).asJsonObject
         .entrySet().associate { (id,value)->
             val objectRow=value.asJsonObject
@@ -141,10 +133,17 @@ internal object TripTerminalDefaults {
         return model.takeUnless { candidate->seen.any { it.model!=candidate &&
             it.periods.first().first<=date && it.periods.last().last>=date } }.orEmpty()
     }
+    // Only Jinhua city buses use this route fallback. BRT station records have their own ID.
+    internal fun confirmedModel(id:String,place:String,day:Int?,seen:List<Sighting>):String =
+        fleetDefault(id,place,day)
+            .ifEmpty { day?.let { inferred(seen,it) }.orEmpty() }
+            .ifEmpty {
+                if(id==JINHUA_BUS && jinhuaBLine.matches(key(place))) "渤海化学FJZ-09X" else ""
+            }
+
     fun default(siteCity:String,system:String,place:String,date:String=""):String {
         val (id,_)=selected(siteCity,system) ?: return ""
-        val day=calendarDate(date) ?: return ""
-        return fleetDefault(id,place,day).ifEmpty { inferred(evidence(id,place),day) }
+        return confirmedModel(id,place,calendarDate(date),evidence(id,place))
     }
 
     private val systemFrequency by lazy {
@@ -180,20 +179,15 @@ internal object TripTerminalDefaults {
         val (id,_)=selected(siteCity,system) ?: return ""
         val seen=evidence(id,place)
         val day=calendarDate(date)
-        val confirmed=fleetDefault(id,place,day).ifEmpty { day?.let { inferred(seen,it) }.orEmpty() }
+        val confirmed=confirmedModel(id,place,day,seen)
         if(confirmed.isNotBlank())return confirmed
         if(suxiException(id,place) || (id==SUZHOU_BUS && place.isBlank()))return ""
         return rankedModels(id,seen,day).firstOrNull()?.let { it+TripExportReview.SUFFIX }.orEmpty()
     }
 
-    internal fun search(id:String,values:List<String>,query:String):List<String> {
-        val needle=key(query)
-        if(needle.isBlank())return values
-        fun keys(model:String):List<String> = (listOfNotNull(model,formerModelNames[model])+generalAliases[model].orEmpty()+
-            if(id=="31010001")ShanghaiBusTerminals.aliasesFor(model) else emptyList()).map(::key)
-        return (values.filter { needle in keys(it) }+
-            values.filter { model->keys(model).any { needle in it } }).distinct()
-    }
+    internal fun search(id:String,values:List<String>,query:String):List<String> =
+        TerminalModelSearch.search(id,values,query)
+
     fun ranked(siteCity:String,system:String,place:String,query:String,date:String="",current:String=""):List<ModelOption> {
         val (id,row)=selected(siteCity,system) ?: return listOf(bareModel(current)).filter {
             it.isNotBlank() && (pendingModel(query) || key(query) in key(it))
@@ -201,10 +195,16 @@ internal object TripTerminalDefaults {
         val day=calendarDate(date)
         val seen=evidence(id,place)
         val byModel=seen.associateBy { it.model }
-        val preferred=fleetDefault(id,place,day).ifEmpty { day?.let { inferred(seen,it) }.orEmpty() }
-        val values=(listOf(preferred)+rankedModels(id,seen,day)+row.choices+bareModel(current))
+        val preferred=confirmedModel(id,place,day,seen)
+        val values=(listOf(preferred)+rankedModels(id,seen,day)+row.choices)
             .filter(String::isNotBlank).distinct()
-        return search(id,values,if(pendingModel(query))"" else query)
+        // Keep a free-form value when reopening the picker, but do not reintroduce a
+        // different system's model or echo the text currently being searched.
+        val custom=bareModel(current).takeIf {
+            it.isNotBlank() && it !in values && !TerminalModelSearch.known(it) &&
+                (query.isBlank() || pendingModel(query))
+        }
+        return search(id,values+listOfNotNull(custom),if(pendingModel(query))"" else query)
             .map { ModelOption(it,byModel[it]?.periods.orEmpty()) }
     }
     fun suggestions(siteCity:String,system:String,place:String,query:String,current:String=""):List<String> {

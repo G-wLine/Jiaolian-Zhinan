@@ -43,6 +43,7 @@ internal object CnbTestUpdate {
 
     fun askForToken(activity: Activity, onWeb: () -> Unit, download: (String, Boolean) -> Unit) {
         val token = EditText(activity).apply {
+            InnerUi.field(this)
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             if (Build.VERSION.SDK_INT >= 26) {

@@ -75,6 +75,15 @@ Android:
       stages:
         - name: 在空目录运行正式单测并检查未签名 APK
           script: bash .cnb/check-public-android-image.sh
+  api_trigger_cache_compare_170:
+    - name: 对比 170 同节点依赖缓存耗时
+      docker:
+        image: docker.cnb.cool/g-wline/jiaolian-zhinan/dockerfile-caches@sha256:525050b5afb7583638cd3bf9e4cebc94a2f6be75dafc4fea6cbb21db12bdadab
+      env:
+        JIAOLIAN_OCI_IMAGE: docker.cnb.cool/g-wline/jiaolian-zhinan/dockerfile-caches@sha256:525050b5afb7583638cd3bf9e4cebc94a2f6be75dafc4fea6cbb21db12bdadab
+      stages:
+        - name: 对比离线缓存和空缓存测试编译、校验摘要
+          script: bash .cnb/compare-cache-170.sh
   web_trigger_prepare_release_dual:
     - name: 准备正式版未签名 APK
       docker:
@@ -128,8 +137,8 @@ Android:
             event: api_trigger_release_publish
             sync: true
             continueOnBuildError: false
-  api_trigger_release_169:
-    - name: 负责人指定提交发布 1.0.39 (169)
+  api_trigger_release_170:
+    - name: 负责人指定提交发布 1.0.39 (170)
       lock:
         key: jiaolian-android-formal-build
         wait: false
@@ -137,7 +146,7 @@ Android:
         build: .cnb/publish.Dockerfile
       stages:
         - name: 核对负责人、版本和指定提交
-          script: python3 .cnb/dual-release.py --authorize-169
+          script: python3 .cnb/dual-release.py --authorize-170
         - name: 隔离测试和准备 APK（不读取发布密钥）
           type: cnb:apply
           options:

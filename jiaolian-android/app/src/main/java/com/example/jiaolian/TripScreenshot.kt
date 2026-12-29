@@ -68,10 +68,10 @@ internal object TripScreenshot {
         val scale=minOf(1.0,1440.0/logicalWidth,8192.0/logicalHeight,sqrt(10_000_000.0/(logicalWidth.toDouble()*logicalHeight))).toFloat()
         val image=Bitmap.createBitmap(ceil(logicalWidth*scale).toInt(),ceil(logicalHeight*scale).toInt(),Bitmap.Config.ARGB_8888)
         val canvas=Canvas(image)
-        canvas.drawColor(Color.parseColor("#F2F6FC"))
+        canvas.drawColor(Ui.BG)
         canvas.scale(scale,scale)
         val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color=Color.parseColor("#142C47")
+            color=Ui.TEXT
             typeface=Typeface.DEFAULT_BOLD
             textSize=headingSize
         }
@@ -79,7 +79,7 @@ internal object TripScreenshot {
             (logicalWidth-2*sides).toFloat(),android.text.TextUtils.TruncateAt.END).toString()
         canvas.drawText(heading,sides.toFloat(),top*0.64f,paint)
         paint.textSize=13*density
-        paint.color=Color.parseColor("#53677D")
+        paint.color=Ui.TEXT2
         last=""
         var y=top
         for((row,h) in prepared) {

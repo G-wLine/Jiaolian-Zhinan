@@ -63,9 +63,9 @@ report_step stage_apk_file "$step"
 step=$(monotonic_ns)
 size=$(wc -c < "$candidate" | tr -d '[:space:]')
 digest=$(sha256sum "$candidate" | cut -d ' ' -f 1)
-# Bind the 169 payload to the independently verified offline builds.
-if [[ "$code" == 169 && "$digest" != 2040734baeadfc74165667c02e2db4ee8fa114ed67bc11ad0613839d32be3711 ]]; then
-  echo "Unexpected unsigned 169 APK digest: $digest" >&2
+# Stop before signing if the local release candidate and CNB do not agree.
+if [[ "$code" == 170 && "$digest" != 526af079ea6c9c8c98e9a87f583aef9839144dee02aa407f3aaed62557d6ccd4 ]]; then
+  echo "Unexpected unsigned 170 APK digest: $digest" >&2
   exit 1
 fi
 report_step apk_size_and_hash "$step"

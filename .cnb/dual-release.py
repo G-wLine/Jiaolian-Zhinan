@@ -26,8 +26,8 @@ CAPI = f"/{REPO}/-"
 MAX_ARTIFACT = 48 * 1024 * 1024
 OWNER = "G-wLine"
 CHAIN_EVENT = "web_trigger_release_full_dual"
-API_169 = "api_trigger_release_169"
-CHAIN_EVENTS = (CHAIN_EVENT, API_169)
+API_170 = "api_trigger_release_170"
+CHAIN_EVENTS = (CHAIN_EVENT, API_170)
 CHAIN_PREPARE = "api_trigger_prepare_release_chain"
 PREPARE_EVENT = "web_trigger_prepare_release_dual"
 VERIFY_PREPARE_EVENT = "web_trigger_verify_prepared_release_dual"
@@ -124,22 +124,22 @@ class Api:
             raise Stop(f"{stage}: response was not JSON") from None
 
 
-def authorize_169(version, code):
+def authorize_170(version, code):
     commit = verify_context()
-    if ((version, code) != ("1.0.39", 169)
-            or os.environ.get("CNB_EVENT") != API_169
+    if ((version, code) != ("1.0.39", 170)
+            or os.environ.get("CNB_EVENT") != API_170
             or os.environ.get("CNB_BUILD_USER") != OWNER
             or not BUILD_SN.fullmatch(os.environ.get("CNB_BUILD_ID", ""))
             or os.environ.get("JL_APPROVED_COMMIT") != commit
             or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != commit):
-        raise Stop("Only the owner may start the pinned 169 release")
+        raise Stop("Only the owner may start the pinned 170 release")
     read_notes(code)
     verify_feedback_endpoint(code)
 
 
 def verify_chain_origin(commit):
-    if os.environ.get("APPLY_TRIGGER_ORIGIN_EVENT") == API_169 and meta.metadata()[:2] != ("1.0.39", 169):
-        raise Stop("API coordinator is restricted to 1.0.39 (169)")
+    if os.environ.get("APPLY_TRIGGER_ORIGIN_EVENT") == API_170 and meta.metadata()[:2] != ("1.0.39", 170):
+        raise Stop("API coordinator is restricted to 1.0.39 (170)")
     if (os.environ.get("APPLY_TRIGGER_ORIGIN_EVENT") not in CHAIN_EVENTS
             or os.environ.get("APPLY_TRIGGER_REPO_SLUG") != REPO
             or os.environ.get("APPLY_TRIGGER_USER") != OWNER
@@ -459,8 +459,8 @@ def verify_feedback_endpoint(code):
 
 def main(args):
     version, code, min_sdk = meta.metadata()
-    if args == ["--authorize-169"]:
-        authorize_169(version, code)
+    if args == ["--authorize-170"]:
+        authorize_170(version, code)
         return 0
     if args == ["--preflight"]:
         if code < 154:

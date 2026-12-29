@@ -68,27 +68,27 @@ class PrepareRelease(unittest.TestCase):
                 with self.assertRaises(r.Stop):
                     r.verify_prepare_context()
 
-    def test_api_169_coordinator(self):
-        ctx = {**CTX, "CNB_EVENT": r.API_169, "JL_APPROVED_COMMIT": SHA}
+    def test_api_170_coordinator(self):
+        ctx = {**CTX, "CNB_EVENT": r.API_170, "JL_APPROVED_COMMIT": SHA}
         with patch.dict(os.environ, ctx, clear=True), patch.object(r.subprocess, "check_output", return_value=SHA), \
                 patch.object(r, "read_notes"), patch.object(r, "verify_feedback_endpoint"):
-            r.authorize_169("1.0.39", 169)
+            r.authorize_170("1.0.39", 170)
             for key in ctx:
                 with self.subTest(key=key), patch.dict(os.environ, {key: "invalid"}), self.assertRaises(r.Stop):
-                    r.authorize_169("1.0.39", 169)
+                    r.authorize_170("1.0.39", 170)
             with self.assertRaises(r.Stop):
-                r.authorize_169("1.0.39", 170)
+                r.authorize_170("1.0.39", 171)
             with patch.object(r.subprocess, "check_output", return_value="b" * 40), self.assertRaises(r.Stop):
-                r.authorize_169("1.0.39", 169)
+                r.authorize_170("1.0.39", 170)
 
     def test_all_three_chain_roles_require_same_owner_origin_and_commit(self):
         self.check_chain(r.CHAIN_EVENT)
 
     def test_api_chain_enforces_owner_commit_and_version(self):
-        with patch.object(r.meta, "metadata", return_value=("1.0.39", 169, 26)):
-            self.check_chain(r.API_169)
-        with patch.object(r.meta, "metadata", return_value=("1.0.39", 170, 26)), self.assertRaises(r.Stop):
-            self.check_chain(r.API_169)
+        with patch.object(r.meta, "metadata", return_value=("1.0.39", 170, 26)):
+            self.check_chain(r.API_170)
+        with patch.object(r.meta, "metadata", return_value=("1.0.39", 171, 26)), self.assertRaises(r.Stop):
+            self.check_chain(r.API_170)
 
     def check_chain(self, source):
         origin = dict(APPLY_TRIGGER_REPO_SLUG=r.REPO, APPLY_TRIGGER_BRANCH=r.BRANCH,
