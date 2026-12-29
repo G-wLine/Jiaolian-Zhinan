@@ -1,6 +1,18 @@
 branch:
   - reg: '^Android$'
     buttons:
+      - name: 预热 Android 公共依赖镜像
+        description: 仅使用工具和示例工程，不更新正式构建的镜像摘要
+        event: web_trigger_seed_public_android_dependencies
+        permissions:
+          users:
+            - G-wLine
+      - name: 核验跨节点离线构建
+        description: 运行正式单测和未签名构建，不保存产物，不签名或发布
+        event: web_trigger_check_public_android_dependencies
+        permissions:
+          users:
+            - G-wLine
       - name: 仅同步 GitHub Android 源码
         description: 只更新 GitHub Android 分支；不发版、不传附件、不动更新入口或标签
         event: web_trigger_sync_github_android_source

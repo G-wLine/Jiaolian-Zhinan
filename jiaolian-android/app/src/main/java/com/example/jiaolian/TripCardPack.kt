@@ -42,7 +42,8 @@ internal class TripCardPack(ctx:Context) {
     data class Snapshot(val history:TripHistory,val serial:String,val issuerName:String,val name:String,
                         val officialName:String,val fields:List<Field>,val names:Names?=null,
                         val page:CardPage?=null,val number: NumberView?=null,val titleStatus:TitleStatus?=null,
-                        val detectedOnly:String?=null,@Transient val exportAnomaly:TripCardAnomaly?=null)
+                        val detectedOnly:String?=null,@Transient val exportAnomaly:TripCardAnomaly?=null,
+                        val fareCityTitle:String?=null)
     data class Group(val apps:List<Snapshot>,val preferredPage:String?=null) {
         fun active()=apps.firstOrNull { it.page?.id==preferredPage } ?: apps.firstOrNull()
     }

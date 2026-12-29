@@ -1,32 +1,79 @@
-# 交联指南 Android v1.0.39
+![交联指南横幅](../readme-assets/banner-zh.svg)
 
-本地验证版 versionCode 157，基于 156 版 c99e80f，渠道数据版本 v2.5.261221。正式包名为 com.example.jiaolian，沿用 139 公司证书。测试版保留 com.zhinan.jiaolian.test。正式签名使用受控的 CNB 密钥仓，构建前核对分支和提交，发布前核对签名及两站 APK 的 SHA-256。界面由 Kotlin 在运行时创建，实际首页、结果页和读卡弹层见 HomeView、ResultView、NfcDialog。
+[简体中文](README.md) · [English](README_EN.md)
 
-## 构建
+[![Android 下载](../readme-assets/download-zh.svg)](https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/releases/latest) [![项目总览](../readme-assets/home-zh.svg)](https://cnb.cool/G-wLine/Jiaolian-Zhinan) [![微信小程序](../readme-assets/mini-zh.svg)](https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/blob/WeChat_Mini/README.md) [![提交反馈](../readme-assets/issues-zh.svg)](https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/issues)
 
-使用 JDK 17 和 Android SDK 34，在 Android Studio 打开含 settings.gradle 的目录同步依赖。也可在设置好 JAVA_HOME 和 ANDROID_HOME 后执行以下命令。
+# 交联指南 · Android 使用与开发
+
+在首页搜索交通卡和充值方式，也可以用手机 NFC 识别部分交通卡，查看可读取的余额及近期交易记录。
+
+
+## 下载安装
+
+<a href="https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/releases/latest"><img src="../readme-assets/cnb-download-qr.png" alt="扫码打开 CNB 下载页" width="150" height="150"></a>
+
+在 [CNB 正式发布页][release] 下载通用 APK。已安装时，可在「关于 → 检查更新」查看新版。覆盖安装遇到签名不一致时，先保留旧应用和卡包，确认安装包来源，不要直接卸载。
+
+最低 Android 5.0（API 21）。搜索无需 NFC；贴卡读取需要手机和卡片兼容，并开启 NFC。正式包名为 `com.example.jiaolian`，测试包为 `com.zhinan.jiaolian.test`，两者可以并存。
+
+## 功能
+
+| 你想做什么 | 怎么用 |
+| --- | --- |
+| 查充值渠道 | 首页按卡名、号段、地区、渠道、支付方式或起充金额搜索。 |
+| 贴卡核对 | 首页点 NFC 后贴卡。多应用卡若读到多个应用，可在详情中切换。 |
+| 看行程或保存卡片 | 读卡结果页可查看读到的记录，也可添加到「我的卡包」。 |
+| 整理面条站记录 | 从交易记录打开导出表单，核对后复制，或先暂存再批量导出。 |
+
+> 读卡不写卡。余额、站名与交易记录以卡片实际开放字段和已收录字典为准。充值与支付由对应服务处理。
+
+## 构建与测试
+
+使用 JDK 17 和 Android SDK 34；在 Android Studio 打开本目录，或设置 JDK 和 SDK 后使用 Gradle Wrapper：
 
 ```bash
-./gradlew :app:assembleDebug
+./gradlew :app:testReleaseUnitTest :app:assembleDebug
 ```
 
-调试包输出在 `app/build/outputs/apk/debug/app-debug.apk`。build.sh 和 Gradle Wrapper 均不会自动修改版本。
+调试 APK 位于 `app/build/outputs/apk/debug/`，不等同于 CNB 正式签名包。Windows 可在 Android Studio 中执行同名 Gradle 任务；仓库中的 Wrapper 脚本为 `gradlew`。
 
-## 查询与数据
+渠道、卡片匹配字典及跳转映射位于 `app/src/main/assets/`。修改渠道时应保留原表关联标识与号段前导零，并验证未知卡种、未匹配渠道和跳转失败的表现。自动测试不替代真机 NFC 验证。
 
-上海单标显示上海(单标)-70、上海(单标)-申城通或上海(单标)-疑似苹果。先用 IIN 表匹配卡名，再查原表渠道。入口、支付方式、类别和起充金额可反查卡名。NFC 先判断人社、银行及其他应用特征，无法确定才尝试细分号段。仍有歧义时保留已知特征并加「-未定」，只给出候选卡共有的渠道。
+## 微信小程序
 
-读卡弹窗等待贴卡时为 0%。收到标签后按实际读取阶段推进，取消、重试或超时会重置进度。
+把 `#小程序://交联指南/I4CYWhbBJKzzqBF` 粘贴到微信顶部搜索框，或查看 [小程序说明][mini]。
 
-- 入口数据在 app/src/main/assets 下。channels.json 保存与表格对齐的 334 条记录。rules.json 使用原始 ID 关联渠道，单独记录入口分类和服务状态。请避免绕过 SearchEngine 直接显示全部源记录。
-- iin-table.json 按原表顺序保存 987 行。seg 是文本，保留前导零、多段及 114514 原值。aliases 用于区划查询，ids 用于卡种适配，extra 需要额外应用信号，human 用于无专属记录时的人社匹配。
-- APK 页 131 个包名见 sheet-packages.json。打开应用时先按原表完整名称匹配，再考虑原配置中的精确别名。若没有可用包名，会提示复制或去应用市场搜索。
-- 普通搜索与筛选历史保存在本机。关闭读卡面板会停止扫描并清空会话。跳转结果页通过匹配记录传递，不保存原始卡号和日志。
-- 保留八达通余额页面、微信口令、支付宝和云闪付链接。开发模式下点击查看原始 APDU 日志才打开独立弹窗。手动复制可能包含卡片数据。
+## 常见问题
 
-## 发布前验收
+**没有 NFC，或者贴卡读不到，怎么办？** 仍然可以手动查充值渠道。想读卡时，先打开 NFC，移开其他卡片，把单张卡贴稳后重试。
 
-核对不同屏幕尺寸下的滚动、返回和选择器操作。使用真实卡片验证读卡、超时后重试、八达通互通行切换和余额。对照已安装及未安装的第三方应用分别验证跳转与复制。软件自检结果在随附的核验工作簿中。
+**读卡成功，为什么找不到充值渠道？** 能读卡不代表已有适用渠道。可用发卡地、卡名或号段手动搜索，再核对卡种和渠道备注。
+
+**同一张卡为什么有不同余额和记录？** 一张实体卡可能同时有交通部、住建部或地方钱包。请按应用分别查看余额和记录，不要把它们相加。
+
+**为什么有些线路和站名只显示原码？** 没有收录，或同一个编码还不能唯一对应时，会保留原码，不猜站名。新版安卓可只选有问题的记录反馈。
+
+**为什么卡包历史比卡内记录多？** 卡片通常只保留最近一部分记录，卡包还能查看之前保存的记录。已经被卡片覆盖、又没保存过的记录，不能靠重读找回。
+
+**能刷卡就能享受本地优惠吗？** 不一定。基准价、刷卡折扣和换乘优惠分开看。同一地区，不同钱包或卡种的优惠也可能不同。「未核实」不等于「无优惠」。
+
+**换手机或覆盖安装失败怎么办？** 先备份卡包，别直接卸载。换机后从备份恢复；覆盖失败时先核对正式版或测试版，以及安装包来源。
+
+**反馈时会带什么？** 新版安卓（尚未发布）有当次读卡日志时默认附带，可先看全文、取消或只选需要的段落。交通卡号不会仅因号码完整而被遮盖；识别到的姓名、证件号码等身份字段会换成占位值并注明，原值不入日志。App 不会自动提交，最后由你在 App 内预览并确认提交到 CNB。
+
+## 隐私与反馈
+
+**隐私。** 搜索充值渠道不需要读取卡片。只有主动启动 NFC 读卡，应用才会读取卡片开放的数据，不会写卡。安卓卡包保存在本机；请自行保管备份文件，不要贴到公开 Issue。
+
+**安卓反馈（新版功能，尚未发布）。** 首页、卡包各页、渠道列表和详情，以及没有搜索结果时的补报，使用同一套反馈预览和提交流程。渠道反馈会带上公开的渠道信息；补报会带上搜索条件，但不附完整搜索卡号。服务端根据提交入口和反馈内容选择适用的标签。卡内记录可选范围，优惠信息可逐条反馈。有当次读卡日志时默认附带；可先查看全文、取消附带或只选相关段落。
+
+**日志脱敏（新版安卓）。** 交通卡号不会仅因号码完整而被遮盖。识别到的姓名、证件号码等身份字段会换成占位值并注明，原值不写入日志，同一段落的其他内容照常保留。非标准明文仅在有明确线索时识别，公开前请检查预览。
+
+**提交。** Android 中先预览公开内容，再直接提交到 CNB。自填 ID 会公开（未经验证）；选填的联系方式仅供反馈处理人员联系你，不会公开。无需复制或登录 CNB。若提交结果不明确，重新打开反馈可凭原编号查询，不会自动重发；本机只保留编号，不保存待重试正文、联系方式或附件。新版可选照片或 MP4 录屏，最多四个，确认前可预览、移除；只上传愿意公开的附件。
+
+<details>
+<summary>查看历史版本开发记录（不代表当前版本）</summary>
 
 ## 1.0.37 读卡更新
 
@@ -61,3 +108,11 @@
 - 读卡成功保留查看匹配渠道入口。交通部无渠道时显示 IIN 对应的未收录结果，其他标准无渠道时显示空列表。其他住建部仅在没有标准住建部时作为文字提示。
 - 新增 PPSE 命中项和异常提示、真假电子现金、银联受限备注及交通部金额扣减。上海、青岛、杭州的号码处理与验证范围见规则表 A9。
 - 在项目根目录运行 node checks/verify.cjs。checks/transit137.cjs 覆盖卡面、余额、号码、目录、字体颜色及零渠道跳转。模拟数据无法代替实卡测试。
+
+</details>
+
+[release]: https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/releases/latest
+[home]: https://cnb.cool/G-wLine/Jiaolian-Zhinan
+[mini]: https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/blob/WeChat_Mini/README.md
+[issues]: https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/issues
+[new-issue]: https://cnb.cool/G-wLine/Jiaolian-Zhinan/-/issues/new

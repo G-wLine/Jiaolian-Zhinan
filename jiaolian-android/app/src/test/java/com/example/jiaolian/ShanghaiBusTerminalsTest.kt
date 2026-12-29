@@ -25,7 +25,7 @@ class ShanghaiBusTerminalsTest {
 
     @Test fun latestPrecedesCountAndGlobalFallback() {
         assertEquals("久誉JY-0712",ShanghaiBusTerminals.defaultModel(table,"１０６６路"))
-        assertEquals("久誉JY-0712",ShanghaiBusTerminals.defaultModel(table,"不存在的路线"))
+        assertEquals("",ShanghaiBusTerminals.defaultModel(table,"不存在的路线"))
         val fixture=ShanghaiBusTerminals.parse("""
             L|55路
             M|55路|older|50|20250101
@@ -34,7 +34,7 @@ class ShanghaiBusTerminalsTest {
             G|older|50
         """.trimIndent().replace('|','\t'))
         assertEquals("newerHigh",ShanghaiBusTerminals.defaultModel(fixture,"55路"))
-        assertEquals("older",ShanghaiBusTerminals.defaultModel(fixture,"其他"))
+        assertEquals("",ShanghaiBusTerminals.defaultModel(fixture,"其他"))
     }
 
     @Test fun aliasesReturnFullNamesAndPreserveSuffixes() {

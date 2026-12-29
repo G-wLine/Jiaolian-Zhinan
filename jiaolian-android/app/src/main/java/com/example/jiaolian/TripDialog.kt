@@ -26,21 +26,21 @@ internal object TripDialog {
                          savedKey:String?=null,startTab:Int?=null,
                          onAppSwitch:((CardPage)->Unit)?=null,
                          onAppNameToggle:((CardPage,Boolean)->Unit)?=null,
-                         onAppNumberToggle:((CardPage,Boolean)->Unit)?=null) {
+                         onAppNumberToggle:((CardPage,Boolean)->Unit)?=null, readLog:FeedbackReadLog?=null) {
         val app=group.active() ?: return
         val fields=app.fields.map { CardField(it.name,it.text(ctx),it.tint,it.marks.orEmpty(),it.key) }.toMutableList()
         if(app.page!=null && fields.none { it.key=="其他应用" || it.name=="其他应用" })
             fields.add(minOf(1,fields.size),CardField("其他应用",app.detectedOnly.orEmpty(),key="其他应用"))
         show(ctx,app.history,app.serial,app.issuerName,app.name,fields,app.officialName,openCardInfo=openCardInfo,
             nameChoice=app.names,group=group,savedKey=savedKey,startTab=startTab,
-            onAppSwitch=onAppSwitch,onAppNameToggle=onAppNameToggle,onAppNumberToggle=onAppNumberToggle)
+            onAppSwitch=onAppSwitch,onAppNameToggle=onAppNameToggle,onAppNumberToggle=onAppNumberToggle,readLog=readLog)
     }
     fun show(ctx:Context, history:TripHistory, cardNumber:String="", issuerName:String="",
              cardName:String="", cardFields:List<CardField> = emptyList(),
              officialCardName:String=cardName,openPack:Boolean=false,openCardInfo:Boolean=false,
              nameChoice:TripCardPack.Names?=null,group:TripCardPack.Group?=null,savedKey:String?=null,
              startTab:Int?=null,onAppSwitch:((CardPage)->Unit)?=null,
-             onAppNameToggle:((CardPage,Boolean)->Unit)?=null,onAppNumberToggle:((CardPage,Boolean)->Unit)?=null) {
+             onAppNameToggle:((CardPage,Boolean)->Unit)?=null,onAppNumberToggle:((CardPage,Boolean)->Unit)?=null, readLog:FeedbackReadLog?=null) {
         val dialog=ComponentDialog(ctx)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val ink=Color.parseColor("#142C47")
@@ -152,6 +152,28 @@ internal object TripDialog {
             visibility=View.GONE
         }
         header.addView(batch,dp(44),dp(44))
+        val compact=ctx.resources.configuration.screenWidthDp<380 || ctx.resources.configuration.fontScale>1.15f
+        val backupAction=control(if(compact)"备份" else "备份与恢复",13,blue,true).apply {
+            minimumHeight=dp(44)
+            minimumWidth=dp(44)
+            gravity=Gravity.CENTER
+            contentDescription="备份与恢复"
+            visibility=View.GONE
+        }
+        header.addView(backupAction)
+        val feedback=control("反馈",13,blue,true).apply {
+            gravity=Gravity.CENTER
+            contentDescription="反馈"
+            minimumHeight=dp(44)
+            minimumWidth=dp(44)
+        }
+        header.addView(feedback)
+        val more=control("⋯",19,blue,true).apply {
+            gravity=Gravity.CENTER
+            contentDescription="更多操作"
+            visibility=View.GONE
+        }
+        header.addView(more,dp(44),dp(44))
         var endSelection:()->Boolean={false}
         header.addView(control("×",22,blue,true).apply {
             contentDescription="关闭记录页"
@@ -173,6 +195,7 @@ internal object TripDialog {
         shell.space(6)
         val list=box(true)
         val screenshotRows=mutableListOf<TripScreenshot.Row>()
+        val feedbackRows=mutableMapOf<View,Triple<String,String,String>>()
         data class ScreenshotGroup(val all:List<TripScreenshot.Row>,val combined:TripScreenshot.Row)
         val screenshotGroups=mutableListOf<ScreenshotGroup>()
         data class ExportAction(val id:String,val title:String,val values:()->List<String>,val open:()->Unit)
@@ -206,6 +229,27 @@ internal object TripDialog {
         dialog.onBackPressedDispatcher.addCallback(dialog,backCallback)
         val selectedTint=Color.parseColor("#DFECFF")
         val selectionBackgrounds=mutableMapOf<View,android.graphics.drawable.Drawable?>()
+        fun headerActions() {
+            val records=selectedTab==1
+            val overflow=records && compact && !choosing
+            more.visibility=if(overflow)View.VISIBLE else View.GONE
+            if(overflow || choosing)addCard.visibility=View.GONE
+            camera.visibility=if(records && history.count>0)View.VISIBLE else View.GONE
+            batch.visibility=if(records && !overflow)View.VISIBLE else View.GONE
+            feedback.text=if(records)"" else "反馈"
+            feedback.setCompoundDrawablesWithIntrinsicBounds(if(records)R.drawable.trip_feedback else 0,0,0,0)
+            feedback.gravity=Gravity.CENTER
+            feedback.pad(if(records)11 else 4,0)
+        }
+        more.setOnClickListener {
+            val entries=mutableListOf<Pair<String,View>>()
+            if(packId.isNotBlank() && group!=null && savedKey==null)
+                entries.add(addCard.contentDescription.toString() to addCard)
+            entries.add("面条站暂存列表" to batch)
+            android.app.AlertDialog.Builder(ctx).setItems(entries.map { it.first }.toTypedArray()) { _,i->
+                entries[i].second.performClick()
+            }.show()
+        }
         fun refreshSelection() {
             headerName.text="已选 "+selection.size+" 条"
             val canAct=selection.isNotEmpty()
@@ -260,12 +304,14 @@ internal object TripDialog {
                 batch.contentDescription="交联面条站暂存列表"
                 refreshTitle()
                 refreshAddCard()
+                headerActions()
             }
             wasChoosing
         }
         fun startSelection(initial:View?=null) {
             if(choosing || screenshotRows.isEmpty())return
             choosing=true
+            headerActions()
             if(initial!=null) {
                 selection.add(initial)
                 showSelection(initial,true)
@@ -277,7 +323,8 @@ internal object TripDialog {
             exportButtons.forEach { it.isEnabled=false }
             refreshSelection()
         }
-        fun shot(view:RecordBlock,summary:String,date:String,time:String,stamp:String) {
+        fun shot(view:RecordBlock,summary:String,date:String,time:String,stamp:String,feedbackLabel:String, feedbackRegion:String="", feedbackDate:String=date) {
+            feedbackRows[view]=Triple(feedbackLabel,feedbackRegion,feedbackDate)
             screenshotRows.add(TripScreenshot.Row(view,listOf(date,time,summary).filter(String::isNotBlank).joinToString("  "),date,stamp))
             view.isRecord=true
             view.isClickable=true
@@ -300,12 +347,39 @@ internal object TripDialog {
             list.post { takeShot(rows) }
         }
         camera.setOnLongClickListener { startSelection(); true }
+        feedback.setOnClickListener {
+            val source=FeedbackSource.forCardTab(selectedTab)
+            if(selectedTab!=1 || screenshotRows.isEmpty()) {
+                IssueFeedback.show(ctx,source,readLog=readLog)
+            } else if(choosing && selection.isNotEmpty()) {
+                val picked=orderedShots().filter { it.view in selection }
+                val reports=picked.mapNotNull { feedbackRows[it.view] }
+                val details=buildList {
+                    val single=reports.singleOrNull()
+                    single?.second?.takeIf(String::isNotBlank)?.let { add("- 涉及地区／系统：$it") }
+                    single?.third?.takeIf(String::isNotBlank)?.let { add("- 发生日期：$it") }
+                    reports.forEach { add("- "+it.first) }
+                }.joinToString("\n")
+                IssueFeedback.show(ctx,source,details,readLog)
+            } else if(!choosing) {
+                android.app.AlertDialog.Builder(ctx).setTitle("选择反馈范围")
+                    .setItems(arrayOf("不附记录","手动选择记录")) { _,which ->
+                        if(which==0) IssueFeedback.show(ctx,source,readLog=readLog)
+                        else {
+                            startSelection()
+                            android.widget.Toast.makeText(ctx,"点选要反馈的记录，再点「反馈」",android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }.show()
+            } else {
+                android.widget.Toast.makeText(ctx,"请选择要反馈的记录",android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
         batch.setOnClickListener {
             if(!choosing) TripExportDialog.showBatch(ctx)
             else {
                 val selected=orderedShots().filter { it.view in selection }
                 val exports=selected.flatMap { exportActions[it.view].orEmpty() }.distinctBy { it.id }
-                val saved=exports.count { TripExportDialog.stage(ctx,it.id,it.values(),currentApp?.exportAnomaly) }
+                val saved=exports.count { TripExportDialog.stage(ctx,it.id,it.values(),currentApp?.exportAnomaly,(history.wuhanVirtual || TripVirtualWalletCards.isPublishedVariant(cardNumber,officialCardName))) }
                 val skipped=selected.count { it.view !in exportActions }
                 val failed=exports.size-saved
                 endSelection()
@@ -374,10 +448,12 @@ internal object TripDialog {
             val id=TripExportBatch.stableId(exportCardKey,recordKey)
             exportActions.getOrPut(row) { mutableListOf() }.add(ExportAction(id,title,{
                 TripExportDialog.seed(ctx,city,cardNumber,officialCardName,system,place,fare,note(),
-                    meta("卡片厂商"),meta("芯片厂商"),exportPrefs,approvalEvidence,terminal,transactionDate,history.issuerCity,chargeAmount)
+                    meta("卡片厂商"),meta("芯片厂商"),exportPrefs,approvalEvidence,terminal,transactionDate,history.issuerCity,chargeAmount,
+                    manufacturersLocked=(history.wuhanVirtual || TripVirtualWalletCards.isPublishedVariant(cardNumber,officialCardName)))
             },{
                 TripExportDialog.show(ctx,city,cardNumber,officialCardName,system,place,fare,note(),
-                    meta("卡片厂商"),meta("芯片厂商"),exportPrefs,approvalEvidence,terminal,transactionDate,history.issuerCity,chargeAmount,draftId=id,anomaly=currentApp?.exportAnomaly)
+                    meta("卡片厂商"),meta("芯片厂商"),exportPrefs,approvalEvidence,terminal,transactionDate,history.issuerCity,chargeAmount,draftId=id,anomaly=currentApp?.exportAnomaly,
+                    manufacturersLocked=(history.wuhanVirtual || TripVirtualWalletCards.isPublishedVariant(cardNumber,officialCardName)))
             }))
         }
         fun addExportButton(row:View,footer:LinearLayout) {
@@ -698,7 +774,7 @@ internal object TripDialog {
                 setBackgroundColor(Color.WHITE)
                 group.addView(this,MATCH_PARENT,WRAP_CONTENT)
             }
-            shot(block,listOf(item.title,point.route,point.station,item.amount).filter(String::isNotBlank).joinToString(" "),point.date,point.time,item.stamp)
+            shot(block,listOf(item.title,point.route,point.station,item.amount).filter(String::isNotBlank).joinToString(" "),point.date,point.time,item.stamp,listOf(item.title,point.city,point.route,point.station).filter(String::isNotBlank).joinToString(" · "),point.city,item.points.map { it.date }.distinct().singleOrNull().orEmpty())
             val cardSections=mutableListOf<() -> Boolean>()
             val detailHint=control("点击展开明细",12,gray).apply { setSingleLine(true) }
             val footer=box()
@@ -923,7 +999,7 @@ internal object TripDialog {
                 .filterNot { item.badgeEvidence.newCard && it.meaning=="新卡发行" }
             line.addView(amount(item.amount,item.credit && !item.walletOther && !item.badgeEvidence.newCard))
             card().apply {
-                shot(this,listOf(walletTitle,item.amount).filter(String::isNotBlank).joinToString(" "),item.date,item.time,item.stamp)
+                shot(this,listOf(walletTitle,item.amount).filter(String::isNotBlank).joinToString(" "),item.date,item.time,item.stamp,walletTitle)
                 addView(line)
                 addView(box().apply {
                     pad(0,5)
@@ -973,7 +1049,7 @@ internal object TripDialog {
             onAppSwitch?.invoke(page)
             dialog.dismiss()
             showApplications(ctx,next,savedKey=savedKey,startTab=selectedTab,onAppSwitch=onAppSwitch,
-                onAppNameToggle=onAppNameToggle,onAppNumberToggle=onAppNumberToggle)
+                onAppNameToggle=onAppNameToggle,onAppNumberToggle=onAppNumberToggle,readLog=readLog)
         }
         fun standardBadges(apps:List<TripCardPack.Snapshot>):View {
             val bar=box().apply { pad(0,3) }
@@ -1022,6 +1098,15 @@ internal object TripDialog {
                 addView(bar,WRAP_CONTENT,WRAP_CONTENT)
             }
         }
+        fun fareFeedback(row:LinearLayout, context:String, city:String="") {
+            row.addView(control("反馈",12,blue,true).apply {
+                gravity=Gravity.CENTER
+                minimumHeight=dp(44)
+                minimumWidth=dp(44)
+                pad(4,4)
+                setOnClickListener { IssueFeedback.show(ctx,FeedbackSource.FARE_INFO,if(city.isBlank()) context else "- 涉及地区／系统：$city\n$context",readLog) }
+            })
+        }
         fun select(tab:Int) {
             endSelection()
             selectedTab=tab
@@ -1033,11 +1118,12 @@ internal object TripDialog {
                 b.isSelected=tab==i
             }
             screenshotRows.clear()
+            feedbackRows.clear()
             screenshotGroups.clear()
             exportActions.clear()
             exportButtons.clear()
-            camera.visibility=if(tab==1 && history.count>0) View.VISIBLE else View.GONE
-            batch.visibility=if(tab==1) View.VISIBLE else View.GONE
+            headerActions()
+            backupAction.visibility=if(tab==0 && TripCardBackupUi.from(ctx)!=null)View.VISIBLE else View.GONE
             list.removeAllViews()
             if(tab==1 && (group?.apps?.size ?: 0)>1)list.addView(applicationChooser(true))
             var lastDate=""
@@ -1056,7 +1142,7 @@ internal object TripDialog {
                 history.wallet.filterNot { it.matched }.forEach { item->rows.add(item.stamp to {date(item.date);showWallet(item)}) }
                 fun processCard(item:ProcessRecord,container:LinearLayout=list) {
                     card(container).apply {
-                        shot(this,item.title,item.date,item.time,item.stamp)
+                        shot(this,item.title,item.date,item.time,item.stamp,item.title)
                         val heading=box()
                         heading.flex(label(item.title,13,ink,true))
                         if(item.stamp.isNotEmpty())heading.addView(label(item.time,12,gray).apply { pad(6,0) })
@@ -1102,25 +1188,53 @@ internal object TripDialog {
                 }
             } else if(tab==3) {
                 if((group?.apps?.size ?: 0)>1)list.addView(applicationChooser(true))
-                TripFarePolicies.fromHistory(history).forEach { group->
+                val fareGroups=TripFarePolicies.fromHistory(history,currentApp?.page,
+                    cardFields.firstOrNull { (it.key ?: it.name)=="发卡地区" }?.value?.toString().orEmpty(),
+                    cardFields.firstOrNull { (it.key ?: it.name)=="卡种类型" }?.value?.toString().orEmpty(),
+                    currentApp?.fareCityTitle.orEmpty(),cardNumber,
+                    cardFields.firstOrNull { (it.key ?: it.name)=="发卡机构" }?.value?.toString().orEmpty())
+                fareGroups.filterNot { it.title=="适用优惠说明" }.forEach { group->
                     card().apply {
                         addView(label(group.title+group.city.takeIf(String::isNotBlank)?.let { " · "+it }.orEmpty(),15,ink,true))
                         space(4)
                         group.rows.forEach { row->
-                            addView(label(row.scope,13,ink,true).apply { pad(0,6) })
+                            addView(box().apply {
+                                flex(label(row.scope,13,ink,true).apply { pad(0,6) })
+                                fareFeedback(this,listOf(group.title,group.city,row.scope,row.text).filter(String::isNotBlank).joinToString(" · "),group.city)
+                            })
                             addView(label(row.text,13,gray))
                         }
-                        if(group.note.isNotBlank())addView(label(group.note,12,gray).apply { pad(0,5) })
+                        if(group.note.isNotBlank())addView(box().apply {
+                            flex(label(group.note,12,gray).apply { pad(0,5) })
+                            fareFeedback(this,listOf(group.title,group.city,group.note).filter(String::isNotBlank).joinToString(" · "),group.city)
+                        })
                     }
                 }
                 date("卡内优惠与套餐")
-                if(history.offers.isEmpty())list.addView(label("未读到卡内月度优惠、月卡或次卡数据",13,gray).apply { pad(8,8) })
-                history.offers.forEach { offer->
+                val actual=history.offers.filterNot { it.raw.isBlank() && it.title.endsWith(" · 月度累计优惠") }
+                if(actual.isNotEmpty())date("卡内实读")
+                if(actual.isEmpty())list.addView(label("未读到卡内月度优惠、月卡或次卡数据",13,gray).apply { pad(8,8) })
+                actual.forEach { offer->
                     card().apply {
-                        addView(label(offer.title,15,ink,true))
+                        addView(box().apply {
+                            flex(label(offer.title,15,ink,true))
+                            fareFeedback(this,"卡内优惠与套餐 · "+offer.title)
+                        })
                         space(7)
-                        addView(label(offer.body,14,gray))
+                        val expired=offer.pass?.status(TripFarePolicies.today())=="已过期"
+                        addView(label(offer.pass?.display() ?: offer.body,14,if(expired) Color.parseColor("#C5221F") else gray))
                         expand(this,offer.raw)
+                    }
+                }
+                val applicable=fareGroups.firstOrNull { it.title=="适用优惠说明" }?.rows.orEmpty()
+                if(applicable.isNotEmpty())date("适用优惠说明")
+                applicable.forEach { row->
+                    card().apply {
+                        addView(box().apply {
+                            flex(label(row.scope,15,ink,true))
+                            fareFeedback(this,row.scope+" · "+row.text)
+                        })
+                        addView(label(row.text,14,gray))
                     }
                 }
             } else if(tab==2) {
@@ -1246,20 +1360,6 @@ internal object TripDialog {
             if(list.childCount==0 || selectorOnly) list.addView(label(emptyMessage,15,gray).apply {
                 gravity=Gravity.CENTER;pad(0,32)
             })
-            if(tab==0)TripCardBackupUi.from(ctx)?.let { backup ->
-                list.addView(box().apply {
-                    gravity=Gravity.END or Gravity.CENTER_VERTICAL
-                    fun entry(text:String,click:()->Unit)=control(text,13,blue,true).apply {
-                        gravity=Gravity.CENTER
-                        minimumHeight=dp(44)
-                        pad(12,8)
-                        setOnClickListener { click() }
-                    }
-                    addView(entry("备份与恢复") { backup.menu(ctx) {
-                        if(dialog.isShowing && selectedTab==0) { refreshAddCard();refreshTitle();select(0) }
-                    } })
-                },0,LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT))
-            }
             if(tab==1)history.notes.filterNot { it.startsWith("电子现金余额 ") }.forEach { list.addView(label(it,12,gray)) }
             scroll.scrollTo(0,0)
         }
@@ -1275,6 +1375,11 @@ internal object TripDialog {
             android.widget.Toast.makeText(ctx,msg,android.widget.Toast.LENGTH_SHORT).show()
         }
         buttons.forEachIndexed { i,button -> button.setOnClickListener { if(!openPack || i==0)select(i) } }
+        backupAction.setOnClickListener {
+            TripCardBackupUi.from(ctx)?.menu(ctx) {
+                if(dialog.isShowing && selectedTab==0) { refreshTitle(); select(0) }
+            }
+        }
         select(initialTab)
         dialog.setContentView(shell)
         dialog.setCanceledOnTouchOutside(true)

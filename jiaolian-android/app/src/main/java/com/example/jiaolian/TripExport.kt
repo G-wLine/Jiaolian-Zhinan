@@ -139,8 +139,9 @@ internal object TripExport {
         val raw=com.google.gson.JsonParser.parseString(DataStore.assetText("trip-tunionfans-choices.json")).asJsonArray
         raw[0].asJsonObject to raw[1].asJsonObject
     }
+    fun siteCityCode(city:String):String? = choices.first.get(city)?.asString ?: "3204".takeIf { city=="3042" }
     fun siteOptions(city:String):List<String> {
-        val siteCity=choices.first.get(city)?.asString ?: "3204".takeIf { city=="3042" }
+        val siteCity=siteCityCode(city)
         return siteCity?.let { choices.second.getAsJsonArray(it)?.map { name->name.asString } }
             ?: systems[city]?.get("options").orEmpty()
     }
@@ -204,6 +205,9 @@ internal object TripExport {
     const val HOME = "https://www.tunionfans.com/record/"
     val fields=listOf("卡片名称","系统","线路站点","使用情况","数据提供",
         "备注","终端型号","卡片厂商","芯片厂商","PSAM号","卡片版本","测试日期")
+    fun exportMakerPolicy(values:List<String>,manufacturersLocked:Boolean):List<String> =
+        if(!manufacturersLocked)values else values.mapIndexed { i,value -> if(i in 7..8)"" else value }
+
     fun testDate(raw:String):String {
         val input=raw.trim()
         val digits=when {
@@ -246,7 +250,8 @@ internal object TripExport {
         note.trimStart().startsWith(prefix)) note else (prefix+" "+note.trim()).trimEnd()
     fun missing(values:List<String>):Int? {
         return (0..4).firstOrNull { values.getOrNull(it).isNullOrBlank() } ?:
-            TripRemarkParts.required(values[1],values[3],TripRemarkParts.decode(values.getOrNull(5).orEmpty(),values[3]))?.let { 5 }
+            listOf(3,6).firstOrNull { TripExportReview.pending(it,values.getOrNull(it).orEmpty()) } ?:
+            TripRemarkParts.required(values[1],values[3],TripRemarkParts.decode(values.getOrNull(5).orEmpty(),values[3],values[1]))?.let { 5 }
     }
     fun exportValue(values:List<String>,index:Int):String {
         val raw=values.getOrNull(index).orEmpty()

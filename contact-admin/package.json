@@ -1,0 +1,1 @@
+{"name":"jiaolian-contact-admin","private":true,"type":"module","scripts":{"test":"node --test","bundle":"esbuild worker.mjs --bundle --format=esm --platform=browser --target=es2022 --outfile=dist/worker.js"},"dependencies":{"jose":"6.1.3"},"devDependencies":{"esbuild":"0.27.4"}}

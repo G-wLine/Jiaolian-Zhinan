@@ -14,8 +14,9 @@ android {
         applicationId "com.zhinan.jiaolian"
         minSdk 21
         targetSdk 34
-        versionCode 166
+        versionCode 169
         versionName "1.0.39"
+        buildConfigField "String", "FEEDBACK_ENDPOINT", groovy.json.JsonOutput.toJson(rootProject.file("feedback-endpoint.txt").with { it.isFile() ? it.text.trim() : "" })
         resValue "string", "jiaolian_app_label", "交联指南"
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
@@ -23,6 +24,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix ".test"
+            versionNameSuffix "-debug"
             resValue "string", "jiaolian_app_label", "交联指南·测试"
             buildConfigField "String", "UPDATE_CHANNEL", '"test"'
             buildConfigField "String", "UPDATE_MANIFEST_URL", updateValue("jiaolianTestUpdateUrl")
@@ -45,8 +47,7 @@ androidComponents {
     }
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.outputs.each { output ->
-            output.versionName.set("1.0.38-beta.7")
-            output.versionCode.set(146)
+            providers.gradleProperty("testVersionCode").orNull?.with { value -> output.versionCode.set(value.toInteger()) }
         }
     }
 }

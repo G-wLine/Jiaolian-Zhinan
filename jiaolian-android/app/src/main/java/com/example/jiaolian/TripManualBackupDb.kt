@@ -71,7 +71,7 @@ internal object TripManualBackupDb {
     private fun insert(db:SQLiteDatabase,rows:List<Row>,empty:Boolean=false,status:BackupStatus={ _,_,_-> }) {
         db.compileStatement("INSERT OR IGNORE INTO edits(record_id,fingerprint,data,active) VALUES(?,?,?,?)").use { statement->
             for((i,row) in rows.withIndex()) {
-                val data=TripManualCodec.encode(row.value)
+                val data=TripManualCodec.encode(row.value.rememberable() ?: continue)
                 val fingerprint=TripManualCodec.fingerprint(data)
                 if(row.active && !empty)db.execSQL("UPDATE edits SET active=0 WHERE record_id=? AND active=1",arrayOf(row.id))
                 statement.bindString(1,row.id);statement.bindString(2,fingerprint)
@@ -89,7 +89,7 @@ internal object TripManualBackupDb {
 
     private fun current(db:SQLiteDatabase,id:String):TripManualCombination? =
         db.rawQuery("SELECT data FROM edits WHERE record_id=? AND active=1",arrayOf(id)).use {
-            if(it.moveToFirst())TripManualCodec.decode(it.getBlob(0)) else null
+            if(it.moveToFirst())TripManualCodec.decode(it.getBlob(0)).rememberable() else null
         }
 
     @Synchronized
@@ -106,7 +106,7 @@ internal object TripManualBackupDb {
     }
 
     private fun snapshot(db:SQLiteDatabase,prefs:SharedPreferences):List<Row> {
-        val grouped=rows(db)
+        val grouped=rememberable(rows(db))
         val active=grouped.filter { it.active }.mapTo(hashSetOf()) { it.id }
         return (grouped+TripExportEdits.snapshot(prefs).map { (id,values)->
             Row(id,TripManualCombination.legacy(values),id !in active)
@@ -168,12 +168,16 @@ internal object TripManualBackupDb {
         }
     }
 
+    private fun rememberable(rows:List<Row>):List<Row> =
+        rows.mapNotNull { row->row.value.rememberable()?.let { row.copy(value=it) } }
+
     internal fun plan(local:List<Row>,incoming:List<Row>):Plan {
-        val known=local.mapTo(hashSetOf()) { it.id to it.value }
-        val occupied=local.filter { it.active }.mapTo(hashSetOf()) { it.id }
+        val cleanLocal=rememberable(local)
+        val known=cleanLocal.mapTo(hashSetOf()) { it.id to it.value }
+        val occupied=cleanLocal.filter { it.active }.mapTo(hashSetOf()) { it.id }
         var duplicates=0
         val activate=linkedMapOf<String,Map<Int,String>>()
-        val additions=incoming.mapNotNull { row->
+        val additions=rememberable(incoming).mapNotNull { row->
             if(!known.add(row.id to row.value)) { duplicates++;null }
             else {
                 val active=row.active && occupied.add(row.id)
@@ -192,7 +196,7 @@ internal object TripManualBackupDb {
     fun alternatives(ctx:Context,prefs:SharedPreferences,id:String):List<TripManualCombination> =
         open(ctx).use { db->
             val results=db.rawQuery("SELECT data FROM edits WHERE record_id=? AND active=0 ORDER BY rowid DESC",arrayOf(id)).use { c->
-                buildList { while(c.moveToNext())add(TripManualCodec.decode(c.getBlob(0))) }
+                buildList { while(c.moveToNext())TripManualCodec.decode(c.getBlob(0)).rememberable()?.let { add(it) } }
             }
             val legacy=TripExportEdits.load(prefs,id)
             val active=current(db,id)

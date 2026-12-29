@@ -1,0 +1,16 @@
+--- a/issue-mail/send_issue_mail.py
++++ b/issue-mail/send_issue_mail.py
+@@ -12,0 +13 @@
++CONTACT_ADMIN_URL = "https://jiaolian-contact-admin.gwline.workers.dev/issue/"
+@@ -45 +46 @@
+-def build_message(number, sender, recipient):
++def build_message(number, sender, recipient, contact_admin=False):
+@@ -54 +55,4 @@
+-    msg.set_content(ISSUE_URL + number, charset="utf-8")
++    text = ISSUE_URL + number
++    if contact_admin:
++        text += "\n\n管理员查看联系方式（需登录）：" + CONTACT_ADMIN_URL + number
++    msg.set_content(text, charset="utf-8")
+@@ -61 +65 @@
+-    msg = build_message(number,sender,recipient)
++    msg = build_message(number,sender,recipient,event.get("ISSUE_CONTACT_ADMIN_ENABLED") == "1")

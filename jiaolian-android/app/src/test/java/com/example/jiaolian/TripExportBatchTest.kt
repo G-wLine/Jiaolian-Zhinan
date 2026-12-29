@@ -57,6 +57,44 @@ class TripExportBatchTest {
         assertFalse(TripExportBatch.remove(prefs, a))
     }
 
+    @Test fun unverifiedTerminalCannotBeConfirmedOrExportedButManualChoiceOrClearingWorks() {
+        val storage=prefs()
+        val unresolved=valid.toMutableList().apply { this[6]="久誉JY-0712（待核实）" }
+        assertEquals(6,TripExport.missing(unresolved))
+        assertTrue(TripExportBatch.save(storage,"terminal",unresolved))
+        assertFalse(TripExportBatch.save(storage,"terminal",unresolved,confirmed=true))
+        val pretendConfirmed=listOf(TripExportBatch.Draft("terminal",unresolved,true))
+        assertFalse(TripExportBatch.canExport(pretendConfirmed))
+        assertEquals("",TripExportBatch.clipboard(pretendConfirmed))
+        assertEquals("",TripExportBatch.csv(pretendConfirmed))
+        val selected=unresolved.toMutableList().apply { this[6]="久誉JY-0712" }
+        assertTrue(TripExportBatch.save(storage,"terminal",selected,confirmed=true))
+        assertFalse(TripExportBatch.csv(TripExportBatch.load(storage)).contains("待核实"))
+        val cleared=unresolved.toMutableList().apply { this[6]="" }
+        val clearedEdits=TripExportEdits.manualChanges(unresolved,cleared,setOf(6))
+        assertEquals(mapOf(6 to ""),clearedEdits)
+        assertEquals("",TripExportEdits.merge(unresolved,clearedEdits)[6])
+        assertTrue(TripExportBatch.save(storage,"terminal",cleared,confirmed=true))
+        assertEquals("",TripExportBatch.load(storage).single().fields[6])
+        assertTrue(TripExportBatch.canExport(TripExportBatch.load(storage)))
+    }
+
+    @Test fun pendingFareUsesSameSingleDeletionAndBatchGuard() {
+        assertTrue(TripExportReview.clearOnSingleDeletion(3,"9折 或 基准价（待核实）",1,0))
+        assertTrue(TripExportReview.clearOnSingleDeletion(3,"9折 或 基准价",1,0))
+        assertTrue(TripExportReview.clearOnSingleDeletion(6,"久誉JY-0712（未核实）",1,0))
+        assertEquals("久誉JY-0712（待核实）",TripExportReview.display(6,"久誉JY-0712（未核实）"))
+        assertEquals("9折 或 基准价（待核实）",TripExportReview.display(3,"9折 或 基准价"))
+        assertFalse(TripExportReview.clearOnSingleDeletion(3,"9折",1,0))
+        assertFalse(TripExportReview.clearOnSingleDeletion(5,"备注（待核实）",1,0))
+        val pending=valid.toMutableList().apply { this[3]="9折 或 基准价（待核实）" }
+        val storage=prefs()
+        assertEquals(3,TripExport.missing(pending))
+        assertFalse(TripExportBatch.save(storage,"fare",pending,confirmed=true))
+        pending[3]=""
+        assertEquals(3,TripExport.missing(pending)) // Usage remains required after clearing.
+    }
+
     @Test fun successfulOutputRemovesOnlyTheExportedSnapshots() {
         val prefs=prefs()
         assertTrue(TripExportBatch.save(prefs,"same",valid,confirmed=true))
@@ -103,4 +141,20 @@ class TripExportBatchTest {
         assertTrue(TripExportBatch.clipboard(queued).contains("/000000032407//2000-01-01"))
         assertFalse(TripExportBatch.canExport(listOf(TripExportBatch.Draft("2", emptyList(), true))))
     }
+    @Test fun verifiedVirtualCardCannotKeepOrRestoreManufacturerFields() {
+        val prefs=prefs()
+        assertTrue(TripExportBatch.save(prefs,"wuhan",valid,confirmed=true,manufacturersLocked=true))
+        val draft=TripExportBatch.load(prefs).single()
+        assertTrue(draft.manufacturersLocked)
+        assertEquals(listOf("",""),draft.fields.subList(7,9))
+        assertEquals(draft,TripExportBatch.decode(TripExportBatch.encode(listOf(draft))).single())
+        val restored=TripExportBatch.withRestoredFields(listOf(draft),mapOf("wuhan" to mapOf(7 to "000a",8 to "000b")))
+        assertEquals(draft,restored.single())
+        assertTrue(TripExportBatch.save(prefs,"wuhan",valid,confirmed=true))
+        assertEquals(draft,TripExportBatch.load(prefs).single())
+        assertFalse(TripExportBatch.csv(listOf(draft)).contains("000a"))
+        assertFalse(TripExportBatch.clipboard(listOf(draft)).contains("000b"))
+        assertEquals(listOf("000a","000b"),TripExport.exportMakerPolicy(valid,false).subList(7,9))
+    }
+
 }

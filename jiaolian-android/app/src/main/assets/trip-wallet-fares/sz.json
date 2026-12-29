@@ -1,0 +1,22 @@
+{
+  "cities": {
+    "5840": {
+      "local": [
+        [
+          "公交",
+          "深圳通按票价分段8折、7.5折、6.5折；合资格联乘减0.4元；普通深圳通及符合条件的本地卡",
+          "优惠来源 · 已核资料",
+          "https://www.shenzhentong.com/fwzx/1.html"
+        ],
+        [
+          "轨道",
+          "本地合资格深圳通9.5折；合资格联乘另减0.4元；外地发行的全国交通一卡通不按深圳通优惠",
+          "优惠来源 · 已核资料",
+          "https://jtys.sz.gov.cn/zwgk/ztzl/ggqsydw/jt/szt/ywxx/cjwt/content/post_10814272.html"
+        ]
+      ]
+    }
+  },
+  "cardTypes": {},
+  "sharedBase": true
+}

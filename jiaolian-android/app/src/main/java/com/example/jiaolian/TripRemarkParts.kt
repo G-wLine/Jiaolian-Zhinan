@@ -10,7 +10,7 @@ internal object TripRemarkParts {
     enum class Kind(val first:String,val second:String="") {
         BUS_PLATE("车牌号","POS机方位/形式"), PLATE("车牌号"), TRAM("车辆编号","POS机方位/形式"),
         BUS_STOP("线路"), FERRY("航线","票种"), BRT("站点方位或方向"), DEVICE("设备编号"),
-        RAIL_TRANSFER("系统车站"), ROPEWAY("2元"), PROCESS("处理内容"), OTHER("")
+        JINHUA_VENDING("站名","方位"), RAIL_TRANSFER("系统车站"), ROPEWAY("2元"), PROCESS("处理内容"), OTHER("")
     }
     data class Parts(val first:String="",val second:String="",val error:String="") {
         fun values()=listOf(first,second,error)
@@ -20,6 +20,7 @@ internal object TripRemarkParts {
         val name=system.trim()
         val upper=name.uppercase(java.util.Locale.ROOT)
         return when {
+            name==TripExport.JINHUA_VENDING_SYSTEM -> Kind.JINHUA_VENDING
             "BOM" in upper || "STM" in upper -> Kind.PROCESS
             ("港珠澳" in name && "穿梭巴士" in name) || "TVM" in upper -> Kind.DEVICE
             "重庆长江索道" in name -> Kind.ROPEWAY
@@ -37,18 +38,32 @@ internal object TripRemarkParts {
     fun unavailable(fare:String)=fare.trim().startsWith("不可") && " 或 " !in fare
     fun hints(system:String,fare:String):List<String> {
         val kind=kind(system)
-        val failure=unavailable(fare)
-        fun hint(text:String)=if(!failure)text else if(text.isEmpty())failureLabel else text+"或"+failureLabel
-        return listOf(hint(kind.first),hint(kind.second),if(failure)failureLabel else "")
+        return listOf(kind.first,kind.second,if(unavailable(fare))failureLabel else "")
     }
+    /** Storage indexes remain stable; the error field's visible number follows the actual data rows. */
+    fun visibleRows(system:String,fare:String,parts:Parts):List<Int> {
+        val kind=kind(system)
+        val failure=unavailable(fare)
+        val inline=failure && inlineError(kind,parts)
+        return buildList {
+            if(kind.first.isNotBlank() || !failure || parts.first.isNotBlank())add(0)
+            if(kind.second.isNotBlank() || inline && parts.second.isNotBlank())add(1)
+            if(failure && (!inline || parts.error.isNotBlank()))add(2)
+        }
+    }
+    private fun inlineError(kind:Kind,parts:Parts):Boolean =
+        kind!=Kind.JINHUA_VENDING && listOf(parts.first,parts.second).any { text->
+            text.split(',','，').any(::explicitError)
+        }
+
     fun candidates(system:String,fare:String,row:Int):List<String> {
         val kind=kind(system)
         val defaults=when {
-            row==0 && kind==Kind.BRT -> listOf("路东","路南","路西","路北","方向")
+            (row==0 && kind==Kind.BRT || row==1 && kind==Kind.JINHUA_VENDING) -> listOf("路东","路南","路西","路北","方向")
             row==1 && kind in setOf(Kind.BUS_PLATE,Kind.TRAM) -> listOf("车载","手持","前门","中门","后门")
             else -> emptyList()
         }
-        return defaults+if(unavailable(fare))listOf("无响应") else emptyList()
+        return defaults+if(unavailable(fare) && row==2)listOf("无响应") else emptyList()
     }
 
     private fun explicitError(value:String):Boolean {
@@ -56,13 +71,17 @@ internal object TripRemarkParts {
         return v=="无响应" || v.startsWith("报错：") || v.startsWith("报错:") || v.startsWith("报错提示：")
     }
 
-    fun decode(value:String,fare:String=""):Parts {
+    fun decode(value:String,fare:String="",system:String=""):Parts {
         if(value.startsWith(marker))runCatching {
             val a=JsonParser.parseString(value.removePrefix(marker)).asJsonArray
             require(a.size()==3 && a.all { it.isJsonPrimitive && it.asJsonPrimitive.isString })
             return Parts(a[0].asString,a[1].asString,a[2].asString)
         }
-        // Older remarks can contain their own commas, so never split legacy text on commas.
+        // This system previously seeded remarks in the fixed “站名,方位” format.
+        // Split only the first delimiter; preserve any remaining free text.
+        if(kind(system)==Kind.JINHUA_VENDING && ',' in value && !value.startsWith(marker))
+            return Parts(value.substringBefore(',').trim(),value.substringAfter(',').trim())
+        // Remarks from other systems can contain their own commas.
         return if(unavailable(fare) && explicitError(value))Parts(error=value) else Parts(first=value)
     }
 
@@ -78,17 +97,21 @@ internal object TripRemarkParts {
         else listOf(row.first,row.second).filter(String::isNotBlank).joinToString(",")
     }
 
-    fun required(system:String,fare:String,parts:Parts):Required? {
+    fun required(system:String,fare:String,parts:Parts, plateBodyPresent:Boolean?=null):Required? {
         val type=kind(system)
         val failure=unavailable(fare)
-        if(needsPlate(system) && (parts.first.isBlank() || (failure && explicitError(parts.first))))
+        if(type==Kind.JINHUA_VENDING) {
+            if(parts.first.isBlank() || explicitError(parts.first))return Required(0,"请填写站名")
+            if(parts.second.isBlank() || explicitError(parts.second))return Required(1,"请填写方位")
+            if(failure && parts.error.isBlank())return Required(2,"请填写报错信息")
+            return null
+        }
+        if(needsPlate(system) && (parts.first.isBlank() || TripPlateFields.prefixOnly(parts.first) ||
+                plateBodyPresent==false || (failure && explicitError(parts.first))))
             return Required(0,"请填写车牌号")
         if(!failure || parts.error.isNotBlank())return null
-        // An explicit error can be placed in either earlier row. When a row has a normal
-        // purpose, arbitrary free text would not establish that it is an error description.
-        if(listOf(parts.first,parts.second).any { text->text.split(',','，').any(::explicitError) } ||
-            (type.first.isBlank() && parts.first.isNotBlank()) ||
-            (type.second.isBlank() && parts.second.isNotBlank()))return null
+        // Honor existing drafts that stored explicit errors in an earlier remark row.
+        if(inlineError(type,parts))return null
         return Required(2,"请填写报错信息")
     }
 }

@@ -265,11 +265,17 @@ internal class LocalWallets(private val send:(String,String)->String, private va
                 save(if(my) "my" else "cd",if(face) number else walletSerial,face,balance(),usesMf=true,dateFields=walletDates(d,20,24))
                 val key=if(my) "my" else "cd"
                 cards[key]?.let { card->
-                    val passes=if(query(master,"天府通复选 MF").endsWith("9000") && select("1002").endsWith("9000")){
-                        val account=file(21)
-                        if(account.part(12,20)==walletSerial && dates(account,20,24)) balance().toLongOrNull(16)?.takeIf { it<65535 } else null
-                    }else null
-                    cards[key]=card.copy(walletSerial=walletSerial,note=card.note+(passes?.let { "\n次卡余额 "+it+" 次" } ?: ""))
+                    val pass=runCatching {
+                        if(!query(master,"天府通复选 MF").endsWith("9000") || !select("1002").endsWith("9000"))null
+                        else {
+                            val account=file(21)
+                            if(account.part(12,20)!=walletSerial)null else
+                                TianfuPass.read(account,walletSerial,runCatching { balance() }.getOrDefault(""))
+                        }
+                    }.getOrNull()
+                    val trips=card.trips ?: TripHistory()
+                    cards[key]=card.copy(walletSerial=walletSerial,trips=if(pass==null)card.trips else
+                        trips.copy(offers=trips.offers.filterNot { it.pass!=null }+pass))
                 }
                 return
             }

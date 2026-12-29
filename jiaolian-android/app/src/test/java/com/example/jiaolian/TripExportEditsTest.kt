@@ -43,4 +43,15 @@ class TripExportEditsTest {
         assertEquals(values.filter { "1" in it },TripExportPicker.search(
             values.map { TripExportPicker.Entry(it) },"1").map { it.text })
     }
+    @Test fun gridShowsOnlyActualSuggestionsAndPreservesOtherFields() {
+        assertEquals(2,TripExportPicker.columns(7))
+        assertEquals(2,TripExportPicker.columns(8))
+        assertEquals(3,TripExportPicker.columns(9))
+        assertEquals(1,TripExportPicker.columns(4))
+        assertEquals(2,TripExportPicker.rows(3,2))
+        assertEquals(1,TripExportPicker.rows(1,3))
+        assertEquals(2,TripExportPicker.rows(4,3))
+        assertEquals(0,TripExportPicker.rows(0,3))
+    }
+
 }

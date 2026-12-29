@@ -25,6 +25,7 @@ internal object ShanghaiBusTerminals {
     )
     private fun key(text:String)=Normalizer.normalize(text,Normalizer.Form.NFKC)
         .replace(Regex("\\s+"),"").lowercase(Locale.ROOT)
+    internal fun aliasesFor(model:String):List<String> = aliases[model].orEmpty()
     private val aliasKeys=aliases.mapValues { (model,names)->(names+model).map(::key) }
     private val table by lazy { parse(DataStore.assetText("shanghai-bus-terminals.tsv")) }
     private val sortedLines by lazy { TripExportPicker.ordered(emptyList(),table.lines) }
@@ -59,6 +60,8 @@ internal object ShanghaiBusTerminals {
     }
 
     fun lines():List<String> = sortedLines
+    internal fun cityModelOrder():List<String> = table.global
+    internal fun lineObservations(line:String):List<Observation> = lineModels(table,line)
 
     private fun lineModels(data:Table,line:String):List<Observation> {
         val clean=key(line)
@@ -69,7 +72,7 @@ internal object ShanghaiBusTerminals {
 
     fun defaultModel(line:String):String=defaultModel(table,line)
     internal fun defaultModel(data:Table,line:String):String =
-        lineModels(data,line).firstOrNull()?.model ?: data.global.firstOrNull() ?: fallback
+        lineModels(data,line).firstOrNull()?.model.orEmpty()
 
     fun suggestions(line:String,query:String):List<String> = suggestions(table,line,query)
     internal fun suggestions(data:Table,line:String,query:String):List<String> {

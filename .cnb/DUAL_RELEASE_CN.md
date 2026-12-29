@@ -6,6 +6,8 @@
 
 可使用「验证 CNB 发布授权」只读检查 Release 和更新分支访问情况，不上传、不发版，也不保证所有写权限。普通推送不会签名或发版。
 
+1.0.39 (169) 另支持负责人通过 api_trigger_release_169 启动同一套测试、签名和发布流程。请求的 Android 分支提交、JL_APPROVED_COMMIT 和实际检出的提交必须一致。各子任务校验来源和版本，后续版本禁用此入口。
+
 ## 操作细节
 
 - 替换 `jiaolian-android/app/build.gradle` 中的正式 `versionCode` 与必要的 `versionName`。给 `jiaolian-android/RELEASE_NOTES_CURRENT.md` 写首行 `versionCode: 154`（改成实际数字），后续写真实更新说明。推送前运行 python3 .cnb/dual-release.py --preflight；它不联网、不构建、不发版。
@@ -18,8 +20,8 @@
 - 流程变更不触发真实发版。离线校验：`python3 .cnb/test-dual-release.py`、`bash -n .cnb/release.sh` 和 YAML 配置检查。
 
 ### 正式构建缓存
-- 只给「提前测试并准备正式 APK」挂已有 Gradle 缓存卷，正式签名不挂载或复制 Gradle 缓存。
-- 正式测试不取缓存、不跳过；缓存只缩短准备阶段的编译工作。CNB 排队及启动签名、发布环境的时间仍存在。
+- 两个正式准备入口都使用同一份按 SHA-256 固定的公开依赖镜像。每次创建空的 Gradle 用户目录，离线执行单测和编译，禁用任务缓存。签名和发布各自独立。
+- 工具链或依赖变化时，先更新 .cnb/public-android-seed 示例工程和 Dockerfile，预热镜像。用推送记录中的清单摘要更新 .cnb.yml 中的镜像和 JIAOLIAN_OCI_IMAGE。核对不同节点的测试结果及 APK 哈希后再发版。169 的未签名 APK 必须与验证结果一致。
 
 ### 构建分项耗时
 

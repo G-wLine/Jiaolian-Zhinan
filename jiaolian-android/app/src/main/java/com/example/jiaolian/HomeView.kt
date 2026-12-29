@@ -4,6 +4,10 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
 import android.util.TypedValue
 import android.view.*
 import android.view.ViewGroup
@@ -93,7 +97,16 @@ class HomeView(
 
         // footer 在文档流最后 + weight 占位推到底（输入法弹出时正常跟随，不悬浮）
         page.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f) })
-        page.addView(Ui.text(ctx, "APP版本 ${ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName} · 仅供参考，以各官方渠道为准", 21f, Ui.HINT).apply {
+        val appVersion = "APP版本 ${ctx.packageManager.getPackageInfo(ctx.packageName,0).versionName}"
+        val footer = SpannableString("$appVersion · 仅供参考，以各官方渠道为准").apply {
+            setSpan(object : ClickableSpan() {
+                override fun onClick(widget: View) = onMenu("appLogCurrent")
+            }, 0, appVersion.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        page.addView(Ui.text(ctx, "", 21f, Ui.HINT).apply {
+            text = footer
+            setLinkTextColor(Ui.BLUE)
+            movementMethod = LinkMovementMethod.getInstance()
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(16f) }
         })
@@ -113,6 +126,11 @@ class HomeView(
             setPadding(Ui.rpx(12f), Ui.rpx(4f), Ui.rpx(12f), Ui.rpx(4f))
             Ui.margins(this, Ui.rpx(16f))
             alpha = 0.9f
+            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+            minimumHeight = Ui.dp(44f)
+            gravity = Gravity.CENTER
+            isFocusable = true
+            setOnClickListener { onMenu("dataLogCurrent") }
         })
         // 占位把⋯推到最右（小程序 header-menu-btn margin-left:auto）
         top.addView(View(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
@@ -128,6 +146,13 @@ class HomeView(
                 layoutParams = LinearLayout.LayoutParams(Ui.rpx(8f), Ui.rpx(8f)).apply { setMargins(Ui.rpx(3f), 0, Ui.rpx(3f), 0) }
             })
         }
+        top.addView(Ui.text(ctx,"反馈",23f,Ui.WHITE,true).apply {
+            gravity=Gravity.CENTER
+            minimumWidth=Ui.dp(44f)
+            minimumHeight=Ui.dp(44f)
+            contentDescription="反馈问题"
+            setOnClickListener { onMenu("issueFeedback") }
+        })
         top.addView(menuBtn)
 
         // 菜单用 PopupWindow 悬浮，不参与 hero 布局（避免撑高 hero）

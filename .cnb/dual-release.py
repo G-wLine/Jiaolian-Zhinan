@@ -26,6 +26,8 @@ CAPI = f"/{REPO}/-"
 MAX_ARTIFACT = 48 * 1024 * 1024
 OWNER = "G-wLine"
 CHAIN_EVENT = "web_trigger_release_full_dual"
+API_169 = "api_trigger_release_169"
+CHAIN_EVENTS = (CHAIN_EVENT, API_169)
 CHAIN_PREPARE = "api_trigger_prepare_release_chain"
 PREPARE_EVENT = "web_trigger_prepare_release_dual"
 VERIFY_PREPARE_EVENT = "web_trigger_verify_prepared_release_dual"
@@ -35,7 +37,7 @@ BUILD_SN = re.compile(r"cnb-[a-z0-9]+-[a-z0-9]+")
 RUNNER_ID = re.compile(r"cnb-[a-z0-9]+-[a-z0-9]+-[0-9]+")
 STAGE_ID = re.compile(r"[A-Za-z0-9_-]+")
 RECEIPT = re.compile(
-    r"JIAOLIAN_PREPARED_V1 ([0-9a-f]{40}) ([0-9]+[.][0-9]+[.][0-9]+) "
+    r"JIAOLIAN_PREPARED_V1 ([0-9a-f]{40}) (" + meta.VERSION + r") "
     r"([1-9][0-9]*) ([1-9][0-9]*) ([0-9a-f]{64})"
 )
 RECOVER_153 = "web_trigger_release_recover153"
@@ -122,8 +124,23 @@ class Api:
             raise Stop(f"{stage}: response was not JSON") from None
 
 
+def authorize_169(version, code):
+    commit = verify_context()
+    if ((version, code) != ("1.0.39", 169)
+            or os.environ.get("CNB_EVENT") != API_169
+            or os.environ.get("CNB_BUILD_USER") != OWNER
+            or not BUILD_SN.fullmatch(os.environ.get("CNB_BUILD_ID", ""))
+            or os.environ.get("JL_APPROVED_COMMIT") != commit
+            or subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != commit):
+        raise Stop("Only the owner may start the pinned 169 release")
+    read_notes(code)
+    verify_feedback_endpoint(code)
+
+
 def verify_chain_origin(commit):
-    if (os.environ.get("APPLY_TRIGGER_ORIGIN_EVENT") != CHAIN_EVENT
+    if os.environ.get("APPLY_TRIGGER_ORIGIN_EVENT") == API_169 and meta.metadata()[:2] != ("1.0.39", 169):
+        raise Stop("API coordinator is restricted to 1.0.39 (169)")
+    if (os.environ.get("APPLY_TRIGGER_ORIGIN_EVENT") not in CHAIN_EVENTS
             or os.environ.get("APPLY_TRIGGER_REPO_SLUG") != REPO
             or os.environ.get("APPLY_TRIGGER_USER") != OWNER
             or os.environ.get("APPLY_TRIGGER_BRANCH") != BRANCH
@@ -145,9 +162,9 @@ def verify_context(publish=False):
                 or os.environ.get("APPLY_TRIGGER_BRANCH") != BRANCH
                 or os.environ.get("APPLY_TRIGGER_COMMIT") != commit
                 or os.environ.get("CNB_BUILD_USER") != OWNER
-                or origin not in ("web_trigger_release_dual", "web_trigger_release_credentials", RECOVER_153, CHAIN_EVENT)):
+                or origin not in ("web_trigger_release_dual", "web_trigger_release_credentials", RECOVER_153, *CHAIN_EVENTS)):
             raise Stop("Publishing is not allowed outside the approved CNB button")
-        if origin == CHAIN_EVENT:
+        if origin in CHAIN_EVENTS:
             verify_chain_origin(commit)
         return commit, origin
     return commit
@@ -156,13 +173,13 @@ def verify_context(publish=False):
 def verify_signing_context():
     commit = verify_context()
     if (os.environ.get("CNB_EVENT") != "api_trigger_release_sign_dual"
-            or os.environ.get("APPLY_TRIGGER_ORIGIN_EVENT") not in ("web_trigger_release_dual", CHAIN_EVENT)
+            or os.environ.get("APPLY_TRIGGER_ORIGIN_EVENT") not in ("web_trigger_release_dual", *CHAIN_EVENTS)
             or os.environ.get("APPLY_TRIGGER_REPO_SLUG") != REPO
             or os.environ.get("APPLY_TRIGGER_BRANCH") != BRANCH
             or os.environ.get("APPLY_TRIGGER_COMMIT") != commit
             or os.environ.get("CNB_BUILD_USER") != OWNER):
         raise Stop("Signing must be invoked by the approved CNB button")
-    if os.environ.get("APPLY_TRIGGER_ORIGIN_EVENT") == CHAIN_EVENT:
+    if os.environ.get("APPLY_TRIGGER_ORIGIN_EVENT") in CHAIN_EVENTS:
         verify_chain_origin(commit)
     return commit
 
@@ -425,8 +442,26 @@ def verify_public_feed(code, digest, name, base):
     raise Stop("The CNB APK was published; the public update feed still has stale data after rechecking")
 
 
+def verify_feedback_endpoint(code):
+    if code < 169:
+        return
+    endpoint_file = Path("jiaolian-android/feedback-endpoint.txt")
+    endpoint = endpoint_file.read_text(encoding="utf-8").strip() if endpoint_file.is_file() else ""
+    try:
+        uri = urllib.parse.urlparse(endpoint)
+        valid = (uri.scheme == "https" and uri.hostname and not uri.username and not uri.password
+                 and uri.path == "/v1/feedback" and not uri.query and not uri.fragment)
+    except ValueError:
+        valid = False
+    if not valid:
+        raise Stop("Configure the verified production feedback endpoint before releasing the direct-submit app")
+
+
 def main(args):
     version, code, min_sdk = meta.metadata()
+    if args == ["--authorize-169"]:
+        authorize_169(version, code)
+        return 0
     if args == ["--preflight"]:
         if code < 154:
             raise Stop("Formal APK preparation is only for 154 and later")
@@ -435,12 +470,14 @@ def main(args):
         return 0
     if args == ["--check-prepare"]:
         verify_prepare_context()
+        verify_feedback_endpoint(code)
         if code < 154:
             raise Stop("Formal APK preparation is only for 154 and later")
         read_notes(code)
         return 0
     if args == ["--check-version"]:
         verify_signing_context()
+        verify_feedback_endpoint(code)
         if code < 154:
             raise Stop("The new publishing flow is only for 154 and later")
         read_notes(code)
@@ -463,7 +500,7 @@ def main(args):
         commit = verify_signing_context()
         read_notes(code)
         chain_sn = (os.environ.get("JL_CHAIN_PREPARE_SN", "")
-                    if os.environ.get("APPLY_TRIGGER_ORIGIN_EVENT") == CHAIN_EVENT else None)
+                    if os.environ.get("APPLY_TRIGGER_ORIGIN_EVENT") in CHAIN_EVENTS else None)
         Path("jiaolian-prepared-unsigned.apk").write_bytes(prepared_artifact(cnb, commit, version, code, chain_sn))
         return 0
     if args == ["--fetch-existing"]:

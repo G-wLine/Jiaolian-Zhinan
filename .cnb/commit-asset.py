@@ -9,7 +9,7 @@ import urllib.request
 from urllib.parse import urlparse, urljoin
 
 file = Path(sys.argv[1])
-prefix = r"Jiaolian-[0-9]+[.][0-9]+[.][0-9]+-[1-9][0-9]*"
+
 event = os.environ.get("CNB_EVENT", "")
 sn = os.environ.get("CNB_BUILD_ID", "")
 if (os.environ.get("CNB_REPO_SLUG") != "G-wLine/Jiaolian-Zhinan"
@@ -20,6 +20,7 @@ if (os.environ.get("CNB_REPO_SLUG") != "G-wLine/Jiaolian-Zhinan"
 release_spec = importlib.util.spec_from_file_location("dual_release", Path(__file__).with_name("dual-release.py"))
 release = importlib.util.module_from_spec(release_spec)
 release_spec.loader.exec_module(release)
+prefix = rf"Jiaolian-{release.meta.VERSION}-[1-9][0-9]*"
 try:
     if event in (release.PREPARE_EVENT, release.CHAIN_PREPARE):
         release.verify_prepare_context()

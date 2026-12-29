@@ -9,7 +9,7 @@ import java.security.MessageDigest
 /** Local cross-card queue for records the user plans to export. */
 internal object TripExportBatch {
     data class Draft(val id: String, val fields: List<String>, val confirmed: Boolean = false,
-                     val anomaly:TripCardAnomaly?=null)
+                     val anomaly:TripCardAnomaly?=null, val manufacturersLocked:Boolean=false)
 
     private val gson=com.google.gson.Gson()
     private const val key = "trip_export_batch_v1"
@@ -27,9 +27,10 @@ internal object TripExportBatch {
                 val row = element.asJsonObject
                 val id = row.get("id").asString
                 require(id.isNotBlank())
-                val fields = fixedFields(row.getAsJsonArray("fields").map { it.asString })
+                val locked=row.get("manufacturersLocked")?.asBoolean==true
+                val fields = TripExport.exportMakerPolicy(fixedFields(row.getAsJsonArray("fields").map { it.asString }),locked)
                 Draft(id, fields, row.get("confirmed")?.asBoolean == true && TripExport.missing(fields) == null,
-                    row.get("anomaly")?.let { gson.fromJson(it,TripCardAnomaly::class.java) })
+                    row.get("anomaly")?.let { gson.fromJson(it,TripCardAnomaly::class.java) },locked)
             }.getOrNull()
         }.distinctBy { it.id }
     }.getOrDefault(emptyList())
@@ -38,7 +39,10 @@ internal object TripExportBatch {
         drafts.forEach { draft ->
             add(JsonObject().apply {
                 addProperty("id", draft.id)
-                add("fields", JsonArray().apply { fixedFields(draft.fields).forEach { add(it) } })
+                add("fields", JsonArray().apply {
+                    TripExport.exportMakerPolicy(fixedFields(draft.fields),draft.manufacturersLocked).forEach { add(it) }
+                })
+                if(draft.manufacturersLocked)addProperty("manufacturersLocked",true)
                 addProperty("confirmed", draft.confirmed)
                 draft.anomaly?.let { add("anomaly",gson.toJsonTree(it)) }
             })
@@ -46,12 +50,16 @@ internal object TripExportBatch {
     }.toString()
 
     @Synchronized
-    fun save(prefs: SharedPreferences, id: String, values: List<String>, confirmed: Boolean = false,anomaly:TripCardAnomaly?=null): Boolean {
-        val fields = fixedFields(values)
-        if (id.isBlank() || (confirmed && TripExport.missing(fields) != null)) return false
+    fun save(prefs: SharedPreferences, id: String, values: List<String>, confirmed: Boolean = false,
+             anomaly:TripCardAnomaly?=null,manufacturersLocked:Boolean=false): Boolean {
+        if(id.isBlank())return false
         val drafts = load(prefs).toMutableList()
         val index = drafts.indexOfFirst { it.id == id }
-        val next = Draft(id,fields,confirmed,anomaly ?: drafts.getOrNull(index)?.anomaly)
+        val prior=drafts.getOrNull(index)
+        val locked=manufacturersLocked || prior?.manufacturersLocked==true
+        val fields=TripExport.exportMakerPolicy(fixedFields(values),locked)
+        if(confirmed && TripExport.missing(fields)!=null)return false
+        val next = Draft(id,fields,confirmed,anomaly ?: prior?.anomaly,locked)
         if (index < 0) drafts.add(next) else drafts[index] = next
         return prefs.edit().putString(key, encode(drafts)).commit()
     }
@@ -76,7 +84,7 @@ internal object TripExportBatch {
     internal fun withRestoredFields(drafts:List<Draft>, additions:Map<String,Map<Int,String>>):List<Draft> =
         drafts.map { draft ->
             val edits=additions[draft.id] ?: return@map draft
-            val updated=TripExportEdits.merge(draft.fields,edits)
+            val updated=TripExport.exportMakerPolicy(TripExportEdits.merge(draft.fields,edits),draft.manufacturersLocked)
             if(updated==draft.fields)draft else draft.copy(fields=updated,confirmed=false)
         }
 
@@ -93,7 +101,7 @@ internal object TripExportBatch {
     fun clipboard(drafts: List<Draft>): String =
         if (!canExport(drafts)) "" else {
             val today = TripExport.localTestDate()
-            drafts.joinToString("\n") { TripExport.formatFields(it.fields, today) }
+            drafts.joinToString("\n") { TripExport.formatFields(TripExport.exportMakerPolicy(it.fields,it.manufacturersLocked), today) }
         }
 
     private fun csvCell(value: String): String =
@@ -101,7 +109,10 @@ internal object TripExportBatch {
 
     fun csv(drafts: List<Draft>): String =
         if (!canExport(drafts)) "" else
-            (listOf(TripExport.fields) + drafts.map { draft -> TripExport.fields.indices.map { TripExport.exportValue(draft.fields,it) } })
+            (listOf(TripExport.fields) + drafts.map { draft ->
+                val fields=TripExport.exportMakerPolicy(draft.fields,draft.manufacturersLocked)
+                TripExport.fields.indices.map { TripExport.exportValue(fields,it) }
+            })
                 .joinToString("\r\n", postfix = "\r\n") { row -> row.joinToString(",") { csvCell(it) } }
 
     fun stableId(cardKey: String, recordKey: String): String =

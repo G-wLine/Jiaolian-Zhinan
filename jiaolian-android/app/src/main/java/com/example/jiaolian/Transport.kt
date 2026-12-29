@@ -642,14 +642,8 @@ internal object Transport {
         if(cursor*2<s.length)lines.add("剩余字段 "+s.drop(cursor*2))
         return lines.joinToString("\n")
     }
-    fun offers(process:List<String>,journeys:List<Journey>):List<Offer> {
+    fun offers(process:List<String>):List<Offer> {
         val result=mutableListOf<Offer>()
-        for((city,policy) in rules["policies"].orEmpty()){
-            val applies=journeys.any { j-> j.mode in listOf(1,13) && j.points.any { pt->
-                pt.code==city && (city!="2900" || (j.stamp>="20261201" && "磁浮" !in pt.route && "金山铁路" !in pt.route))
-            } }
-            if(applies)result.add(Offer(policy.substringBefore('|')+" · 月度累计优惠",policy.substringAfter('|')))
-        }
         for(s in process){
             if(processIndex(s)!=13 || s.length!=60 || !s.drop(12).valid())continue
             val dates=walletDates(s,7,11)

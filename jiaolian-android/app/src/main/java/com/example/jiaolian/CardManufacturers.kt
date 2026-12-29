@@ -6,6 +6,10 @@ object CardManufacturers {
     private val leadingCode=Regex("^([0-9A-Fa-f]{4})(?=\\s|$)")
     fun normalizedCode(input:String):String=input.trim().takeIf { fullCode.matches(it) }?.lowercase(java.util.Locale.ROOT).orEmpty()
     fun codeFromDisplay(input:String):String=leadingCode.find(input.trim())?.groupValues?.get(1)?.let(::normalizedCode).orEmpty()
+    private val chip86 = Regex("^86(?:[0-9A-Fa-f]{2})?(?=\\s|$)")
+    fun isChip86(input:String):Boolean=chip86.containsMatchIn(input.trim())
+    fun chipCandidates(labels:List<String>):List<String> = labels.filterNot(::isChip86)
+    fun rememberExportField(index:Int,input:String):Boolean = index!=8 || !isChip86(input)
     fun display(input:String):String=input.trim().let { original ->
         val code=codeFromDisplay(original)
         if(code.isEmpty()) original else code+original.drop(4)

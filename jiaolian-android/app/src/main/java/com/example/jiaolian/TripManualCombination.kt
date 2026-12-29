@@ -16,7 +16,21 @@ internal data class TripManualCombination(
     val complete:Boolean=false,
     val anomaly:TripCardAnomaly?=null
 ) {
-    fun applied():Map<Int,String> = if(complete || anomaly!=null) values else values.filterKeys(manual::contains)
+    // Preserve the previous binary schema of full/anomaly combinations. A nonmanual
+    // empty chip slot is a placeholder and may not overwrite a chip just read.
+    fun rememberable():TripManualCombination? {
+        if(!CardManufacturers.isChip86(values[8].orEmpty()))return this
+        val cleanManual=manual-8
+        if(cleanManual.isEmpty())return null
+        val cleanValues=if(complete || anomaly!=null)values+(8 to "") else values-8
+        return copy(values=cleanValues,manual=cleanManual)
+    }
+
+    fun applied():Map<Int,String> {
+        val source=if(complete || anomaly!=null)values else values.filterKeys(manual::contains)
+        return source.filter { (index,value) -> CardManufacturers.rememberExportField(index,value) &&
+            (index!=8 || value.isNotEmpty() || index in manual) }
+    }
 
     companion object {
         private val cardFields=setOf(0,7,8,10)

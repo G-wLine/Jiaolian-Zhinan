@@ -82,6 +82,7 @@ class NfcDialog(
     private var progress = 0
     var foundCallCount = 0
     private var intentLogText = ""
+    internal var feedbackReadLog:FeedbackReadLog?=null
 
     init {
         mask = FrameLayout(ctx).apply {
@@ -546,6 +547,7 @@ class NfcDialog(
         pulses.forEach { it.cancel() }
         setProgress(0)
         intentLogText = ""
+        feedbackReadLog = null
         fInput.setText("")
         if (mask.parent != null) { parent.removeView(mask); onDismiss() }
     }
@@ -567,6 +569,7 @@ class NfcDialog(
         resetResultAnchor()
         pulses.forEach { it.start() }
         intentLogText = ""
+        feedbackReadLog = null
         fInput.setText("")
         refreshLogBtn()
         scanningView.visibility = View.VISIBLE
@@ -579,6 +582,7 @@ class NfcDialog(
 
     /** 成功态：所有应用共用固定顺序，展开项排在备注上方。 */
     fun showFound(info: FoundInfo, candidates:List<FoundInfo> = emptyList()) {
+        TripSystemPickerHistory.rememberRead(ctx,(listOf(info)+candidates).mapNotNull { it.trips })
         if(needsResultMeasure) layoutVariants=candidates
         if(candidates.isNotEmpty() || readVariants.isEmpty())readVariants=(listOf(info)+candidates).distinctBy { it.page.id }
         else readVariants=readVariants.map { if(it.page==info.page)info else it }
@@ -747,7 +751,7 @@ class NfcDialog(
                 info.page,TripCardPack.NumberView(info.numberLabel,displayText(info.cardNo),displayText(info.faceNumber),
                     showFaceNumber,info.faceNumberReason),
                 TripCardPack.TitleStatus(info.expired,info.networkStatus.takeIf { networkBadge?.visibility==View.VISIBLE }.orEmpty(),
-                    info.networkName+info.networkStatus),displayText(info.otherApps).takeUnless { it=="—" },info.exportAnomaly)
+                    info.networkName+info.networkStatus),displayText(info.otherApps).takeUnless { it=="—" },info.exportAnomaly,info.cityTitle)
         }
         moreButton.setOnClickListener {
             val currentSnapshot=captureInformation?.invoke() ?: return@setOnClickListener
@@ -759,7 +763,7 @@ class NfcDialog(
                 }
             }
             renderFound(current)
-            TripDialog.showApplications(ctx,TripCardPack.Group(all,current.page.id),openCardInfo=true,
+            TripDialog.showApplications(ctx,TripCardPack.Group(all,current.page.id),openCardInfo=true,readLog=feedbackReadLog,
                 onAppSwitch={ page -> onSwitch(page) },
                 onAppNameToggle={ page,alternate ->
                     prefs.edit().putBoolean(if(page==CardPage.TRANSIT) "cardFace" else "localCardName",alternate).apply()

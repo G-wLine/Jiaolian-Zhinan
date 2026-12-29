@@ -40,6 +40,25 @@ def fake(run=None, state=None, stage=None):
     return p
 
 class PrepareRelease(unittest.TestCase):
+    def test_beta_version_receipt_has_unchanged_five_fields(self):
+        candidate=RECEIPT.replace(VERSION, "1.0.40_beta.1")
+        self.assertEqual(r.RECEIPT.fullmatch(candidate).groups()[:3], (SHA, "1.0.40_beta.1", str(CODE)))
+        self.assertIsNone(r.RECEIPT.fullmatch(candidate.replace("_beta.1", "_beta.0")))
+
+    def test_direct_feedback_requires_production_url(self):
+        with patch.object(r, "Path") as path:
+            path.return_value.is_file.return_value = False
+            r.verify_feedback_endpoint(168)
+            with self.assertRaises(r.Stop):
+                r.verify_feedback_endpoint(169)
+            path.return_value.is_file.return_value = True
+            for bad in ["http://example.com/v1/feedback", "https://example.com/", "https://user@example.com/v1/feedback", "https://example.com/v1/feedback?test=1"]:
+                path.return_value.read_text.return_value = bad
+                with self.subTest(bad=bad), self.assertRaises(r.Stop):
+                    r.verify_feedback_endpoint(169)
+            path.return_value.read_text.return_value = "https://example.com/v1/feedback"
+            r.verify_feedback_endpoint(169)
+
     def test_prepare_only_from_approved_owner_event(self):
         with patch.dict(os.environ, CTX, clear=True):
             self.assertEqual(r.verify_prepare_context(), SHA)
@@ -49,9 +68,31 @@ class PrepareRelease(unittest.TestCase):
                 with self.assertRaises(r.Stop):
                     r.verify_prepare_context()
 
+    def test_api_169_coordinator(self):
+        ctx = {**CTX, "CNB_EVENT": r.API_169, "JL_APPROVED_COMMIT": SHA}
+        with patch.dict(os.environ, ctx, clear=True), patch.object(r.subprocess, "check_output", return_value=SHA), \
+                patch.object(r, "read_notes"), patch.object(r, "verify_feedback_endpoint"):
+            r.authorize_169("1.0.39", 169)
+            for key in ctx:
+                with self.subTest(key=key), patch.dict(os.environ, {key: "invalid"}), self.assertRaises(r.Stop):
+                    r.authorize_169("1.0.39", 169)
+            with self.assertRaises(r.Stop):
+                r.authorize_169("1.0.39", 170)
+            with patch.object(r.subprocess, "check_output", return_value="b" * 40), self.assertRaises(r.Stop):
+                r.authorize_169("1.0.39", 169)
+
     def test_all_three_chain_roles_require_same_owner_origin_and_commit(self):
+        self.check_chain(r.CHAIN_EVENT)
+
+    def test_api_chain_enforces_owner_commit_and_version(self):
+        with patch.object(r.meta, "metadata", return_value=("1.0.39", 169, 26)):
+            self.check_chain(r.API_169)
+        with patch.object(r.meta, "metadata", return_value=("1.0.39", 170, 26)), self.assertRaises(r.Stop):
+            self.check_chain(r.API_169)
+
+    def check_chain(self, source):
         origin = dict(APPLY_TRIGGER_REPO_SLUG=r.REPO, APPLY_TRIGGER_BRANCH=r.BRANCH,
-                      APPLY_TRIGGER_COMMIT=SHA, APPLY_TRIGGER_ORIGIN_EVENT=r.CHAIN_EVENT,
+                      APPLY_TRIGGER_COMMIT=SHA, APPLY_TRIGGER_ORIGIN_EVENT=source,
                       APPLY_TRIGGER_USER=r.OWNER, APPLY_TRIGGER_BUILD_ID="cnb-xyz-1aaaaaaa")
         roles = ((r.CHAIN_PREPARE, r.verify_prepare_context),
                  ("api_trigger_release_sign_dual", r.verify_signing_context),

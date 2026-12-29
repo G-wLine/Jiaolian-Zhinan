@@ -3,13 +3,36 @@ package com.example.jiaolian
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 
-/** Lookup options use the same built-in dictionaries as transaction decoding. */
+/** Export-only suggestions; observed names never modify the transaction decoder. */
 internal object TripPlaceChoices {
     private val stationRows by lazy {
         val rows=Gson().fromJson<Map<String,String>>(DataStore.assetText("stations.json"),
             object:TypeToken<Map<String,String>>(){}.type).orEmpty()
         rows.entries.groupBy { it.key.take(4) }
     }
+    private data class SiteGroup(val city:String,val system:String,val places:List<String>)
+    private val siteGroups by lazy {
+        Gson().fromJson<Map<String,SiteGroup>>(DataStore.assetText("trip-tunionfans-places.json"),
+            object:TypeToken<Map<String,SiteGroup>>(){}.type).orEmpty()
+    }
+    private val siteIds by lazy {
+        siteGroups.entries.associate { (id,group) -> (group.city to group.system) to id }
+    }
+
+    private fun lookup(city:String,system:String):SiteGroup? {
+        if(ShanghaiBusTerminals.matches(city.ifBlank { "2900" },system)) {
+            return siteGroups["31010001"]
+        }
+        val siteCity=TripExport.siteCityCode(city) ?: city
+        val choice=system.trim().let { if(siteCity=="8200" && it=="澳门巴士")"澳門巴士" else it }
+        // Names come from the site's existing catalog. Do not strip BOM/STM or
+        // borrow observations from another system even when labels look similar.
+        val id=siteIds[siteCity to choice] ?: choice.takeIf { siteGroups[it]?.city==siteCity }
+        return id?.let { siteGroups[it] }
+    }
+
+    internal fun observed(city:String,system:String):List<String> = lookup(city,system)?.places.orEmpty()
+
     private enum class Kind { RAIL,BRT,BUS,OTHER }
     private fun kind(system:String):Kind=when {
         Regex("BRT|快速公交",RegexOption.IGNORE_CASE).containsMatchIn(system)->Kind.BRT
@@ -19,6 +42,18 @@ internal object TripPlaceChoices {
     }
 
     fun dictionary(city:String,system:String):List<String> {
+        val imported=lookup(city,system)
+        val isId=system.trim().matches(Regex("[0-9]{8}"))
+        if(isId && imported==null)return emptyList()
+        val catalogName=if(isId && !ShanghaiBusTerminals.matches(city,system))
+            imported?.system ?: system else system
+        return merge(existingDictionary(city,catalogName),imported?.places.orEmpty())
+    }
+
+    internal fun existingDictionary(city:String,system:String):List<String> {
+        if(ShanghaiBusTerminals.matches(city.ifBlank { "2900" },system)) {
+            return ShanghaiBusTerminals.lines()
+        }
         if(!city.matches(Regex("[0-9]{4}")) || city=="0000")return emptyList()
         val selected=system.trim().removeSuffix("BOM").removeSuffix("STM")
         val target=kind(selected)
@@ -56,7 +91,7 @@ internal object TripPlaceChoices {
             }
             if(city=="2900" && selected in setOf("","上海公交"))values+=Transport.rules["sh"].orEmpty().values
         }
-        return values.map(String::trim).filter(String::isNotEmpty).distinct()
+        return merge(emptyList(),values)
     }
 
     fun key(city:String,system:String)="trip_place_history_v1:"+city.trim()+":"+system.trim()

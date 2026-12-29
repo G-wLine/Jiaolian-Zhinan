@@ -1,0 +1,20 @@
+// Copy locally. Do not use this configuration for the public feedback Worker.
+{
+  "name": "jiaolian-contact-admin",
+  "main": "dist/worker.js",
+  "compatibility_date": "2025-06-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "keep_vars": true,
+  "observability": { "enabled": false },
+  "vars": {
+    "ADMIN_ORIGIN": "https://jiaolian-contact-admin.gwline.workers.dev",
+    "ADMIN_EMAIL": "REPLACE_WITH_OWNER_LOGIN_EMAIL",
+    "GOOGLE_CLIENT_ID": "REPLACE_WITH_GOOGLE_OAUTH_WEB_CLIENT_ID"
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "jiaolian-feedback",
+    "database_id": "REPLACE_WITH_EXISTING_D1_DATABASE_UUID"
+  }]
+}

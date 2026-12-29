@@ -26,6 +26,21 @@ class MainActivity : AppCompatActivity() {
     internal val tripCardBackup=TripCardBackupUi(this)
     internal val tripExportEditsBackup=TripExportEditsBackupUi(this)
 
+    private var feedbackPickerCallback:((android.net.Uri?)->Unit)?=null
+    private val feedbackMediaPicker=registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val callback=feedbackPickerCallback
+        feedbackPickerCallback=null
+        callback?.invoke(uri)
+    }
+    internal fun pickFeedbackMedia(onPicked:(android.net.Uri?)->Unit):Boolean {
+        if(feedbackPickerCallback!=null)return false
+        feedbackPickerCallback=onPicked
+        return runCatching { feedbackMediaPicker.launch(FeedbackMedia.mimeTypes) }.fold(
+            onSuccess={true},onFailure={feedbackPickerCallback=null;false})
+    }
+
     private var pendingTripScreenshot:java.io.File?=null
     private val tripScreenshotDestination=registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("image/png")) { uri ->
         val file=pendingTripScreenshot
@@ -425,6 +440,9 @@ class MainActivity : AppCompatActivity() {
             onMenu = { key -> when(key) {
                 "testMini" -> tryOpenOwnMini()
                 "tripPack" -> TripDialog.show(this,TripHistory(),openPack=true)
+                "issueFeedback" -> IssueFeedback.show(this,FeedbackSource.HOME,readLog=FeedbackReadLog.of(currentSession.apduLogs))
+                "appLogCurrent" -> showAboutPage("appLog",BuildConfig.VERSION_NAME.removeSuffix("-debug"))
+                "dataLogCurrent" -> showAboutPage("dataLog",DataStore.version)
                 else -> showAboutPage(key)
             } },
             onNfc = { kw ->
@@ -724,10 +742,10 @@ class MainActivity : AppCompatActivity() {
 
         // 反馈按钮
         val fbWrap = Ui.linear(this, false).apply { gravity = Gravity.CENTER; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, Ui.rpx(32f), 0, Ui.rpx(8f)) } }
-        fbWrap.addView(Ui.text(this, "发现信息有误？\n复制反馈", 26f, Ui.BLUE).apply {
+        fbWrap.addView(Ui.text(this, "发现信息有误？\n反馈问题", 26f, Ui.BLUE).apply {
             background = Ui.rounded(Ui.LIGHTBLUE, 24f); gravity = Gravity.CENTER
             setPadding(Ui.rpx(44f), Ui.rpx(18f), Ui.rpx(44f), Ui.rpx(18f))
-            setOnClickListener { copyFeedback("【交联指南·反馈】\n渠道：${c.city}\n入口：${c.app}\n支付：${engine.payTags(c).joinToString("、")}\n号段：${c.iinRaw}\n备注：${c.note}\n请补充具体问题：") }
+            setOnClickListener { IssueFeedback.show(this@MainActivity,FeedbackSource.RECHARGE_CHANNEL,"渠道：${c.city}\n入口：${c.app}\n支付：${engine.payTags(c).joinToString("、")}\n号段：${c.iinRaw}\n备注：${c.note}\n请补充具体问题：") }
         })
         page.addView(fbWrap)
         // 免责声明
@@ -913,7 +931,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 渲染静态页（按小程序 about-hero + section-card 结构） */
-    private fun renderStaticPage(key: String) {
+    private fun renderStaticPage(key: String, target:String?=null) {
+        fun focusLog(view:View,version:String) {
+            if(target.isNullOrBlank() || target.removePrefix("v")!=version.removePrefix("v"))return
+            view.setBackgroundColor(Color.parseColor("#DAECFF"))
+            view.post {
+                if(view.isAttachedToWindow) {
+                    val bounds=android.graphics.Rect()
+                    view.getDrawingRect(bounds)
+                    aboutPage.offsetDescendantRectToMyCoords(view,bounds)
+                    aboutPage.scrollTo(0,(bounds.top-Ui.statusBarHeight-Ui.rpx(20)).coerceAtLeast(0))
+                    view.postDelayed({view.background=null},2200)
+                }
+            }
+        }
         aboutPageContent.removeAllViews()
         // about-hero：logo + 标题 + 版本
         val hero = Ui.linear(this, true).apply {
@@ -951,6 +982,11 @@ class MainActivity : AppCompatActivity() {
                         body.visibility = if (show) View.VISIBLE else View.GONE
                         text = name + (if(show) " ▴" else " ▾")
                     }
+                    if(!target.isNullOrBlank() && name.removePrefix("v")==target.removePrefix("v")){
+                        body.visibility=View.VISIBLE
+                        text=name+" ▴"
+                        focusLog(this,name)
+                    }
                 })
                 card.addView(body)
             }
@@ -959,6 +995,7 @@ class MainActivity : AppCompatActivity() {
         content.forEach { line ->
             val isHeading = key == "privacy" && Regex("^[一二三四五]、").containsMatchIn(line)
             card.addView(Ui.text(this, line, if (isHeading) 27f else 25f, if (isHeading) Ui.TEXT else Color.parseColor("#5f6368"), isHeading).apply {
+                if(key=="appLog")focusLog(this,line.removePrefix("· ").takeWhile { it.isDigit() || it in "v." })
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, 0, 0, Ui.rpx(if (isHeading) 14 else 10)) }
             })
         }
@@ -1024,16 +1061,16 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showAboutPage(key: String?) {
+    private fun showAboutPage(key: String?, target:String?=null) {
         homeView.hideHistory()
-        renderStaticPage(key ?: "about")
+        renderStaticPage(key ?: "about",target)
         aboutPage.scrollTo(0,0)
         showPage(4)
     }
 
     private fun aboutContent(key: String): String = when (key) {
-        "about" -> "本APP依据《交联充值指南》表格制作，收录全国 ${DataStore.statsChannels} 条交通一卡通充值渠道，覆盖 ${DataStore.statsProvinces} 个省级行政区划。支持按行政区划、卡名、APP、号段、支付方式及起充金额快速检索，方便查找可用的充值入口。如发现信息有误或缺少新渠道，可在查询结果页或详情页点击「复制反馈」后发送给开发者。"
-        "feature" -> "「交联指南」是一款交通一卡通充值渠道信息查询工具，帮助你快速找到所在城市交通卡的可用充值入口。主要功能包括：\n1. 关键词搜索：支持按行政区划、卡名、APP名称、卡片号段（IIN）检索充值渠道；\n2. 按行政区划查找：依据民政部现行县级以上行政区划，通过省/地市/区县三级下拉联动选择行政区划，自动匹配当地可用充值渠道；\n3. 支付方式筛选：可按数字人民币、银联/云闪付、支付宝、微信及其他渠道筛选；\n4. 起充金额筛选：按表格原始起充金额值多选查找，可与行政区划、支付方式等条件叠加；\n5. 渠道分类筛选：按充值入口分为官方APP、其他APP、云闪付、云闪付小程序、支付宝、支付宝小程序、微信、微信小程序 八类，可多选；\n6. NFC 读卡：点击首页 NFC 按钮贴卡读取交通联合卡卡号与有效期，先用应用特征识别卡名，无法确定再用细分号段匹配渠道，并识别国际/双算法、单双标、双应用/电子钱包、人社卡、银行联名卡及八达通等卡种；\n7. 渠道详情与信息反馈：展示充值入口、支付方式、号段、续期情况及备注；发现信息有误可通过「复制反馈」复制信息后发送给开发者。\n渠道信息内置在APP中，查询与读卡无需联网。配置更新地址后，启动时会联网检查更新；不涉及在线充值、支付、交易。"
+        "about" -> "本APP依据《交联充值指南》表格制作，收录全国 ${DataStore.statsChannels} 条交通一卡通充值渠道，覆盖 ${DataStore.statsProvinces} 个省级行政区划。支持按行政区划、卡名、APP、号段、支付方式及起充金额快速检索，方便查找可用的充值入口。如发现信息有误或缺少新渠道，可在查询结果页或详情页打开「反馈问题」填写、预览并确认提交。"
+        "feature" -> "「交联指南」是一款交通一卡通充值渠道信息查询工具，帮助你快速找到所在城市交通卡的可用充值入口。主要功能包括：\n1. 关键词搜索：支持按行政区划、卡名、APP名称、卡片号段（IIN）检索充值渠道；\n2. 按行政区划查找：依据民政部现行县级以上行政区划，通过省/地市/区县三级下拉联动选择行政区划，自动匹配当地可用充值渠道；\n3. 支付方式筛选：可按数字人民币、银联/云闪付、支付宝、微信及其他渠道筛选；\n4. 起充金额筛选：按表格原始起充金额值多选查找，可与行政区划、支付方式等条件叠加；\n5. 渠道分类筛选：按充值入口分为官方APP、其他APP、云闪付、云闪付小程序、支付宝、支付宝小程序、微信、微信小程序 八类，可多选；\n6. NFC 读卡：点击首页 NFC 按钮贴卡读取交通联合卡卡号与有效期，先用应用特征识别卡名，无法确定再用细分号段匹配渠道，并识别国际/双算法、单双标、双应用/电子钱包、人社卡、银行联名卡及八达通等卡种；\n7. 渠道详情与信息反馈：展示充值入口、支付方式、号段、续期情况及备注；发现信息有误可通过「反馈问题」预览并确认提交至公开的 CNB Issue。\n渠道信息内置在APP中，查询与读卡无需联网。配置更新地址后，启动时会联网检查更新；不涉及在线充值、支付、交易。"
         "notice" -> "· 未标明入口的渠道可直接贴卡唤起\n· 部分渠道可能存在无法充值或仅限部分卡片的情况\n· 表内信息仅供参考，请以各官方渠道实际信息为准\n· 数据来源：交联充值指南（数据版本 ${DataStore.version}）by 广野专线\n· 行政区划：民政部国家地名信息库 2025 年末县级以上区划代码(CC0)，另加 2026 年新增草湖市、岑岭县\n续期标记说明\n〇 续期情况见备注\n× 不可续期\n数字 可续期年数，如 5 表示续期 5 年"
         "privacy" -> "欢迎使用「交联指南」。我们重视你的隐私，请了解以下说明：\n一、不收集个人信息\n本APP不申请位置、通讯录、相册、摄像头、麦克风等权限，不收集、不上传个人信息，无注册登录功能，不含第三方统计与广告 SDK。\n二、用户数据仅本地保存\n所有用户数据均仅保存在你的设备本地，不会上传至任何服务器。包括：\n· NFC 读卡：仅在你主动点击后调用设备能力，读取交通联合卡和其他卡应用的信息，默认只读取、不保存、不上传；只有你主动添加到卡包，才会在本机保存当次读取到的卡片信息和交易记录，可在卡包中移除；\n· 搜索历史：普通查询保存在本机，可逐条删除或清空。本版本不将读卡结果或连续 8 位及以上数字的卡号查询写入历史。旧记录可在搜索框中清空。开发者主动复制的读卡日志可能含卡片信息，请妥善保管。\n· 其他筛选与查询操作：均在本机完成。\n三、第三方应用跳转\n你点击入口并确认后，APP 会尝试打开相关应用或应用市场。微信小程序会复制口令或名称再打开微信。无法直达时可能复制名称供你搜索。\n四、渠道数据说明\n查询所需的公开渠道信息内置在APP中，无需联网，整个过程不上传用户输入或个人信息。渠道信息仅供参考，请以各官方渠道公布为准。\n五、应用更新检查\n配置更新地址后，APP 在你同意隐私政策后启动时请求本版本所属渠道的更新清单。服务器可能收到网络请求所需的 IP 等连接信息；请求不发送卡号、读卡日志、设备标识或搜索历史。只有你主动选择下载后，应用才下载并校验安装包，由系统询问是否安装。正式版下载无需登录。测试版可选网页授权，应用不读取浏览器登录信息。\n六、信息采集与变更\n· 剪切板：为方便你复制APP/小程序名称前往搜索，我们会在你点击相关按钮时写入剪贴板；不会静默读取你的剪贴板内容。\n· 若采集的信息发生变更，我们将通过弹窗方式重新告知并征得你的同意。\n· 本APP仅展示公开充值渠道信息供参考，不提供在线充值、支付或交易功能。\n· 如需撤销同意，可在首页右上角菜单点击「隐私政策」进入后撤销。"
         "thanks" -> {
@@ -1488,6 +1525,7 @@ class MainActivity : AppCompatActivity() {
     private fun finishScan(session: CardSession) {
         endScan()
         currentSession = session
+        nfcDialog?.feedbackReadLog=FeedbackReadLog.of(session.apduLogs)
         nfcDialog?.setLog(debugLog(),devMode)
         when {
             session.hasOctopus -> renderCardPage(CardPage.OCTOPUS)
@@ -1523,12 +1561,4 @@ class MainActivity : AppCompatActivity() {
 
     private fun showNfcError(msg: String) { nfcDialog?.showError(msg) }
 
-    /** 复制反馈信息到剪贴板（App无微信反馈组件，改为复制供用户发送） */
-    internal fun copyFeedback(text: String) {
-        try {
-            val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("反馈", text))
-            Toast.makeText(this, "反馈信息已复制，请粘贴发送给开发者", Toast.LENGTH_LONG).show()
-        } catch (e: Exception) { Toast.makeText(this, "复制失败", Toast.LENGTH_SHORT).show() }
-    }
 }

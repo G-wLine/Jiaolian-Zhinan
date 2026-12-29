@@ -18,7 +18,14 @@ class Release151Test {
         val j=h.journeys.single()
         assertEquals("¥3.00",j.amount)
         assertTrue(listOf("0x18","0x1E","413106136857","0000000001261519","预留字段").all { it in j.raw })
-        assertTrue(h.offers.any { "90元" in it.body })
+        // A Shanghai ride alone is not proof of eligibility. 0x1A remains independent.
+        assertFalse(h.offers.any { "90元" in it.body })
+        val sh=TripFarePolicies.fromHistory(h.copy(issuerCity="2900"),CardPage.TRANSIT,
+            cardType="01",serial="3104770000000000000",date="20261231")
+        assertTrue(sh.single { it.title=="适用优惠说明" }.rows.any { "90元" in it.text })
+        val other=TripFarePolicies.fromHistory(h.copy(issuerCity="5210"),CardPage.TRANSIT,
+            cardType="01",serial="3105140000000000000",date="20261231")
+        assertFalse(other.single { it.title=="适用优惠说明" }.rows.any { "90元" in it.text })
         assertTrue(h.offers.any { "3 次" in it.body && "0x1A" in it.raw })
     }
     @Test fun cashUsesItsOwnFormat(){

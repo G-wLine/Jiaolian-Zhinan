@@ -13,7 +13,7 @@ data class Journey(val stamp:String, val mode:Int, val title:String, val action:
                    val points:List<TripPoint>, val raw:String="",val processRaw:String="",val walletCode:String="",val badgeEvidence:TripBadgeEvidence=TripBadgeEvidence(),val walletOther:Boolean=false,val walletTerminal:String="") {
     val displayAction get()=if(badgeEvidence.newCard)"" else if(walletOther)"其他" else action.takeUnless { it in setOf("行程","复合消费","单次消费","进站","出站","上车","下车") }.orEmpty()
 }
-data class Offer(val title:String,val body:String,val raw:String="")
+data class Offer(val title:String,val body:String,val raw:String="",val pass:TianfuPass?=null)
 data class WalletEntry(val title:String,val code:String,val amount:String,val credit:Boolean,val date:String,val time:String,val stamp:String="",val raw:String="",val matched:Boolean=false,val badgeEvidence:TripBadgeEvidence=TripBadgeEvidence(),val walletOther:Boolean=false,val terminal:String="",val balance:String?=null) {
     val displayTitle get()=if(badgeEvidence.newCard)"新卡发行" else if(walletOther)"其他" else if(code=="09") title.replaceFirst("复合消费","消费") else title
 }
@@ -418,7 +418,7 @@ internal object TripRecords {
             }
             if(hasExit)processRecords.remove(recordIndex)
         }
-        val offers=Transport.offers(files["1A"].orEmpty(),journeys)
+        val offers=Transport.offers(files["1A"].orEmpty())
         val offerDetails=offers.map { it.raw }.filter(String::isNotBlank).toSet()
         return TripHistory(journeys.map { j->j.copy(points=j.points.sortedByDescending { p->
             if(p.date.startsWith("日期")||p.time.startsWith("时间")) "" else p.date+p.time

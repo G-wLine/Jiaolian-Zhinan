@@ -22,11 +22,15 @@ step=$(monotonic_ns)
 read -r version code min_sdk package expected < <(python3 .cnb/release-meta.py)
 report_step read_release_metadata "$step"
 
-# Do not reuse files from previous jobs; the only mounted volume holds Gradle caches.
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+export GRADLE_USER_HOME="$work/gradle-home"
+mkdir "$GRADLE_USER_HOME"
+bash .cnb/require-public-android-cache.sh
 gradle_start=$(monotonic_ns)
 gradle_status=0
 (cd jiaolian-android &&
-  env -u CNB_TOKEN gradle --no-daemon --console=plain --build-cache \
+  env -u CNB_TOKEN gradle --no-daemon --console=plain --offline --no-build-cache \
     -I ../.cnb/unsigned.init.gradle -I ../.cnb/fresh-release-tests.init.gradle \
     -I ../.cnb/release-timing.init.gradle \
     :app:testReleaseUnitTest :app:assembleRelease) || gradle_status=$?
@@ -52,8 +56,6 @@ fi
 report_step apk_unsigned_check "$step"
 
 step=$(monotonic_ns)
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
 candidate="$work/Jiaolian-$version-$code-prepared-$CNB_BUILD_ID.apk"
 cp "$apk" "$candidate"
 report_step stage_apk_file "$step"
@@ -61,6 +63,11 @@ report_step stage_apk_file "$step"
 step=$(monotonic_ns)
 size=$(wc -c < "$candidate" | tr -d '[:space:]')
 digest=$(sha256sum "$candidate" | cut -d ' ' -f 1)
+# Bind the 169 payload to the independently verified offline builds.
+if [[ "$code" == 169 && "$digest" != 2040734baeadfc74165667c02e2db4ee8fa114ed67bc11ad0613839d32be3711 ]]; then
+  echo "Unexpected unsigned 169 APK digest: $digest" >&2
+  exit 1
+fi
 report_step apk_size_and_hash "$step"
 
 step=$(monotonic_ns)

@@ -189,7 +189,7 @@ class NfcReader {
     /** 仅读八达通(FeliCa) —— 仅使用第二阶段重新发现的 NFC-F 标签 */
     fun readOctopusOnly(tag: Tag, readAllowed:()->Boolean={true}): Pair<OctopusInfo?, List<String>> {
         checkActive(readAllowed)
-        val logs = mutableListOf<String>()
+        val logs = SafeReadLog()
         logs.add("techs: ${tag.techList.map { it.substringAfterLast('.') }.joinToString(",")}")
         val nfcF = NfcF.get(tag)
         val oct = if (nfcF != null) readOctopus(nfcF, logs, readAllowed) else { logs.add("此阶段无 NfcF 接口"); null }
@@ -230,7 +230,7 @@ class NfcReader {
     fun readTransitOnly(tag: Tag, developerLog:Boolean=false, progress: (Int) -> Unit = {}, readAllowed:()->Boolean={true}): TransitRead {
         checkActive(readAllowed)
         val unionBins = mutableMapOf<String,String>()
-        val logs = mutableListOf<String>()
+        val logs = SafeReadLog()
         var walletDetail: WalletInfo? = null
         var lingnan: LingnanInfo? = null
         var local: LocalWallets? = null
@@ -261,6 +261,27 @@ class NfcReader {
                     logs.add("APDU|地方钱包|$step|$status|$cmd|$visible")
                     return r
                 }
+                fun checkHolder(label:String) {
+                    // Plain read only, in the selected application. Never authenticate or store a response.
+                    var response:ByteArray?=null
+                    var cmd="00B0960037"
+                    try {
+                        checkActive(readAllowed)
+                        val first=isoDep.transceive(hexBytes(cmd))
+                        response=first
+                        if(first.size==2 && (first[0].toInt() and 255)==0x6c) {
+                            val expected=first[1]
+                            first.fill(0)
+                            checkActive(readAllowed)
+                            cmd="00B09600%02X".format(expected.toInt() and 255)
+                            response=isoDep.transceive(hexBytes(cmd))
+                        }
+                        logs.add(FeedbackReadLog.MARKER+HolderFieldCheck.standardLog(label,response)+"｜发送 $cmd")
+                    } catch (_:Exception) {
+                        logs.add(FeedbackReadLog.MARKER+HolderFieldCheck.standardLog(label,null)+"｜发送 $cmd")
+                    } finally { response?.fill(0) }
+                }
+                var checkedStandardCu=false
                 val sak=NfcA.get(tag)?.sak?.let { "%02X".format(it.toInt() and 0xff) }.orEmpty()
                 val reader=LocalWallets(::extra,sak)
                 local=reader
@@ -282,6 +303,11 @@ class NfcReader {
                         logs.add("APDU|$cat|$name|$sw|$apduHex|$display")
                         if (sw=="9000" && (cat in listOf("武汉通","深圳通","苏州通","龙城通","澳门通","住建部"))) {
                             val aid=if(apduHex.startsWith("00A404")) apduHex.part(5,5+apduHex.part(4,5).toInt(16)) else ""
+                            if(cat=="住建部" && !checkedStandardCu &&
+                                (aid==CityUnionInfo.AID || CardSignals.fidAid(response)==CityUnionInfo.AID)) {
+                                checkHolder("住建部持卡人基本信息")
+                                checkedStandardCu=true
+                            }
                             reader.application(response,aid,name)
                         }
                         if (cat == "羊城通" && sw == "9000") {
@@ -297,6 +323,7 @@ class NfcReader {
                             unionBins[name] = readUnionBin(isoDep, name, response, logs,readAllowed,developerLog)
                         }
                         if (sw == "9000" && role == "wallet") {
+                            checkHolder("交通部持卡人基本信息")
                             val selectedInfo=CardSignals.firstBasic(response)
                             val reply15=extra("00B095001E","交通部公共应用信息SFI15")
                             val file=TransitChecks.public15(reply15)
@@ -410,34 +437,53 @@ class NfcReader {
             val selCmd = cmd
             val sel = exchange(iso,hexBytes(selCmd),readAllowed)
             val selSw = "%02X%02X".format(sel[sel.size-2], sel[sel.size-1])
-            logs.add("APDU|社保|选SSSE应用|$selSw|$selCmd|${hex(sel)}")
+            logs.add("APDU|社保|选SSSE应用|$selSw|$selCmd|[仅状态]")
+            sel.fill(0)
             if (selSw != "9000") return SsseInfo(false)
             selected = true
             for (rec in 1..10) {
                 step = "读社保记录$rec"
                 cmd = "00B2%02X2C00".format(rec)
                 val rr = exchange(iso,hexBytes(cmd),readAllowed)
-                val sw = "%02X%02X".format(rr[rr.size-2], rr[rr.size-1])
-                logs.add("APDU|社保|读社保记录$rec|$sw|$cmd|${hex(rr)}")
-                if (sw != "9000") break
-                val d = hex(rr).uppercase().dropLast(4)
-                var i = 0
-                while (i + 4 <= d.length) {
-                    val t = d.substring(i, i+2); i += 2
-                    var len = d.substring(i, i+2).toInt(16); i += 2
-                    if (len == 0x81) { if (i+2 > d.length) break; len = d.substring(i, i+2).toInt(16); i += 2 }
-                    else if (len == 0x82) { if (i+4 > d.length) break; len = d.substring(i, i+4).toInt(16); i += 4 }
-                    if (i + len*2 > d.length) break
-                    val value = d.substring(i, i+len*2); i += len*2
-                    if (t == "01" && value.length >= 6 && city.isEmpty()) city = value.substring(0, 6)
-                    else if (t == "04" && len == 12 && value.length == 24) {
-                        if (issue.isEmpty()) issue = value.substring(10, 16)
-                        if (init.isEmpty()) init = value.substring(16, 22)
+                try {
+                    val sw=if(rr.size<2) "ERR" else "%02X%02X".format(rr[rr.size-2],rr[rr.size-1])
+                    val safeMeta=mutableListOf<String>()
+                    val masked="身份及未核实字段：[占位，未记录原值]"
+                    if(sw!="9000") {
+                        val result=if(rr.size==2 && sw in setOf("6A82","6A83"))"未找到记录" else masked
+                        logs.add(FeedbackReadLog.MARKER+"社保基本记录$rec｜$cmd｜状态 $sw｜$result")
+                        break
                     }
-                }
+                    // Read only operational region tags. Never encode the entire payload as a string.
+                    fun u(index:Int)=rr[index].toInt() and 255
+                    fun region(start:Int)= (start until start+3).joinToString("") { "%02X".format(u(it)) }
+                    val end=rr.size-2
+                    var i=0
+                    while(i+2<=end) {
+                        val tag=u(i++)
+                        var len=u(i++)
+                        if(len==0x81) { if(i>=end)break; len=u(i++) }
+                        else if(len==0x82) { if(i+2>end)break; len=(u(i) shl 8) or u(i+1); i+=2 }
+                        if(i+len>end)break
+                        if(tag==0x01 && len>=3) {
+                            val code=region(i)
+                            if(city.isEmpty()) city=code
+                            safeMeta.add("城市代码 $code")
+                        } else if(tag==0x04 && len==12) {
+                            val issuing=region(i+5)
+                            val initial=region(i+8)
+                            if(issue.isEmpty())issue=issuing
+                            if(init.isEmpty())init=initial
+                            safeMeta.add("发卡地区 $issuing / 初始化地区 $initial")
+                        }
+                        i+=len
+                    }
+                    logs.add(FeedbackReadLog.MARKER+(listOf("社保基本记录$rec",cmd,"状态 $sw")+safeMeta+masked).joinToString("｜"))
+                } finally { rr.fill(0) }
             }
         } catch (_: Exception) {
-            logs.add("APDU|社保|$step|ERR|$cmd|读取失败")
+            if(selected) logs.add(FeedbackReadLog.MARKER+"$step｜$cmd｜状态 ERR｜身份字段：[占位，无法核实；无原值记录]")
+            else logs.add("APDU|社保|$step|ERR|$cmd|读取失败")
         } finally {
             runCatching { iso.close() }
         }

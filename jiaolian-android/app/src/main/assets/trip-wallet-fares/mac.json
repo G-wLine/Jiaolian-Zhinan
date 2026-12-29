@@ -1,0 +1,22 @@
+{
+  "cities": {
+    "9102": {
+      "local": [
+        [
+          "公交",
+          "成人澳门通普通线路3澳门元、快速线4澳门元；合资格转乘45或60分钟；特殊线路与跨区换乘按交通事务局附表",
+          "优惠来源 · 已核资料",
+          "https://www.dsat.gov.mo/DSAT/subpage.aspx?a_id=1612338099"
+        ],
+        [
+          "轨道",
+          "一般澳门通及轻轨通5折，按站数收3、4、5、6澳门元；跨海区段以运营方站数计算；2026-12-21普通澳门通优惠不变",
+          "优惠来源 · 已核资料",
+          "https://www.mlm.com.mo/sc/news_detail/article/mxmmpqby.html"
+        ]
+      ]
+    }
+  },
+  "cardTypes": {},
+  "sharedBase": true
+}

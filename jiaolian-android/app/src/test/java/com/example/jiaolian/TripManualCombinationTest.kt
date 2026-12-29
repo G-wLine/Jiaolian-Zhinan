@@ -60,6 +60,25 @@ class TripManualCombinationTest {
         assertTrue(again.incoming.isEmpty())
     }
 
+    @Test fun chip86DoesNotEnterCandidatesOrOverrideAReadValue() {
+        assertEquals(listOf("0022 甲", "ff26 乙"),CardManufacturers.chipCandidates(
+            listOf("0022 甲","8626 华虹","86AF 厂商","86","ff26 乙")))
+        assertEquals("8626 华虹",CardManufacturers.display("8626 华虹"))
+        assertTrue(CardManufacturers.rememberExportField(7,"8626"))
+        val full=values().toMutableList().apply { this[3]="不可"; this[8]="8626" }
+        val snapshot=TripManualCombination.capture(full,mapOf(3 to "不可"),null,emptyMap(),null)
+        val saved=requireNotNull(snapshot.rememberable())
+        assertEquals("",saved.values[8])
+        assertFalse(8 in saved.applied())
+        assertTrue(saved.complete)
+        assertEquals(saved,TripManualCodec.decode(TripManualCodec.encode(saved)))
+        val old=TripManualBackupDb.Row(id,TripManualCombination.legacy(mapOf(1 to "公交",8 to "86ab")),true)
+        val masked=TripManualBackupDb.plan(emptyList(),listOf(old))
+        assertEquals(mapOf(1 to "公交"),masked.activate[id])
+        assertFalse(8 in masked.incoming.single().value.values)
+        assertNull(TripManualCombination.legacy(mapOf(8 to "86ab")).rememberable())
+    }
+
     @Test fun rejectsTruncatedInvalidAndTrailingData() {
         val data=TripManualCodec.encode(TripManualCombination.legacy(mapOf(0 to "Unicode 🚅\n\",",7 to "")))
         assertEquals(mapOf(0 to "Unicode 🚅\n\",",7 to ""),TripManualCodec.decode(data).values)

@@ -349,14 +349,6 @@ class ResultView(
         appendPage()
     }
 
-    private fun copyFeedback(text: String) {
-        try {
-            val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("反馈", text))
-            Toast.makeText(ctx, "反馈信息已复制，请粘贴发送给开发者", Toast.LENGTH_LONG).show()
-        } catch (e: Exception) { Toast.makeText(ctx, "复制失败", Toast.LENGTH_SHORT).show() }
-    }
-
     private fun renderEmpty() {
         val box = Ui.linear(ctx, true).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(Ui.rpx(40f), Ui.rpx(100f), Ui.rpx(40f), Ui.rpx(100f)) }
         box.addView(Ui.text(ctx, "⌕", 90f, Color.parseColor("#c8cdd3")).apply { gravity = Gravity.CENTER })
@@ -369,10 +361,13 @@ class ResultView(
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(36f) }
             setOnClickListener { setQuery(SearchEngine.SearchOpts()) }
         })
-        actions.addView(Ui.text(ctx, "复制反馈信息", 24f, Ui.BLUE).apply {
+        actions.addView(Ui.text(ctx, "补报新渠道", 24f, Ui.BLUE).apply {
             background = Ui.rounded(Ui.LIGHTBLUE, 100f); setPadding(Ui.rpx(36f), Ui.rpx(14f), Ui.rpx(36f), Ui.rpx(14f))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(36f); leftMargin = Ui.rpx(14) }
-            setOnClickListener { copyFeedback("【交联指南·反馈更新】\n搜索条件：\n关键词：${if(keyword.count{it.isDigit()}>=8) "卡号查询" else keyword}\n行政区划：${areaName.ifBlank { area }}\n请补充新渠道信息：") }
+            setOnClickListener {
+                IssueFeedback.show(ctx,FeedbackSource.SEARCH_RESULTS,
+                    searchFeedbackDetails(keyword,areaName.ifBlank { area },cardno.isNotBlank() || cardnoLabel.isNotBlank()))
+            }
         })
         box.addView(actions)
         contentBox.addView(box)
@@ -425,10 +420,10 @@ class ResultView(
         }
         card.addView(body)
         val fbRow = Ui.linear(ctx, false).apply { gravity = Gravity.END; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = Ui.rpx(12f) } }
-        fbRow.addView(Ui.text(ctx, "复制反馈", 22f, Color.parseColor("#8a9099")).apply {
+        fbRow.addView(Ui.text(ctx, "反馈问题", 22f, Color.parseColor("#8a9099")).apply {
             background = Ui.rounded(Color.parseColor("#f5f7fa"), 100f, 1, Ui.BORDER)
             setPadding(Ui.rpx(20f), Ui.rpx(8f), Ui.rpx(20f), Ui.rpx(8f))
-            setOnClickListener { copyFeedback("【交联指南·反馈】\n渠道：${c.city}\n入口：${c.app}\n号段：${c.iinRaw}\n备注：${c.note}\n请补充具体问题：") }
+            setOnClickListener { IssueFeedback.show(ctx,FeedbackSource.RECHARGE_CHANNEL,"渠道：${c.city}\n入口：${c.app}\n号段：${c.iinRaw}\n备注：${c.note}\n请补充具体问题：") }
         })
         card.addView(fbRow)
         return card

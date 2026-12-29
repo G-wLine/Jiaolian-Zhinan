@@ -48,21 +48,48 @@ Android:
           options:
             event: api_trigger_release_publish
             sync: true
+  web_trigger_seed_public_android_dependencies:
+    - name: 预热 Android 公共依赖镜像（不发布版本）
+      stages:
+        - name: 仅打包公开工具和 Maven 依赖
+          type: docker:cache
+          options:
+            dockerfile: .cnb/android-public-deps.Dockerfile
+            by:
+              - .cnb/public-android-seed
+            target: runtime
+            sync: true
+          exports:
+            name: JIAOLIAN_SEED_IMAGE_TAG
+        - name: 记录镜像标签及依赖清单
+          script: |
+            set -eu
+            printf 'JIAOLIAN_OCI_TAG %s\n' "$JIAOLIAN_SEED_IMAGE_TAG"
+            find .cnb/public-android-seed -type f -print0 | sort -z | xargs -0 sha256sum
+  web_trigger_check_public_android_dependencies:
+    - name: 核验跨节点离线构建
+      docker:
+        image: docker.cnb.cool/g-wline/jiaolian-zhinan/dockerfile-caches@sha256:525050b5afb7583638cd3bf9e4cebc94a2f6be75dafc4fea6cbb21db12bdadab
+      env:
+        JIAOLIAN_OCI_IMAGE: docker.cnb.cool/g-wline/jiaolian-zhinan/dockerfile-caches@sha256:525050b5afb7583638cd3bf9e4cebc94a2f6be75dafc4fea6cbb21db12bdadab
+      stages:
+        - name: 在空目录运行正式单测并检查未签名 APK
+          script: bash .cnb/check-public-android-image.sh
   web_trigger_prepare_release_dual:
     - name: 准备正式版未签名 APK
       docker:
-        build: .cnb/android.Dockerfile
-      volumes:
-        - jiaolian-formal-gradle85-v1:/root/.gradle/caches:copy-on-write
+        image: docker.cnb.cool/g-wline/jiaolian-zhinan/dockerfile-caches@sha256:525050b5afb7583638cd3bf9e4cebc94a2f6be75dafc4fea6cbb21db12bdadab
+      env:
+        JIAOLIAN_OCI_IMAGE: docker.cnb.cool/g-wline/jiaolian-zhinan/dockerfile-caches@sha256:525050b5afb7583638cd3bf9e4cebc94a2f6be75dafc4fea6cbb21db12bdadab
       stages:
         - name: 校验版本、运行测试并编译未签名 APK
           script: bash .cnb/prepare-release.sh
   api_trigger_prepare_release_chain:
     - name: 准备正式版未签名 APK
       docker:
-        build: .cnb/android.Dockerfile
-      volumes:
-        - jiaolian-formal-gradle85-v1:/root/.gradle/caches:copy-on-write
+        image: docker.cnb.cool/g-wline/jiaolian-zhinan/dockerfile-caches@sha256:525050b5afb7583638cd3bf9e4cebc94a2f6be75dafc4fea6cbb21db12bdadab
+      env:
+        JIAOLIAN_OCI_IMAGE: docker.cnb.cool/g-wline/jiaolian-zhinan/dockerfile-caches@sha256:525050b5afb7583638cd3bf9e4cebc94a2f6be75dafc4fea6cbb21db12bdadab
       stages:
         - name: 校验版本、运行测试并编译未签名 APK
           script: bash .cnb/prepare-release.sh
@@ -79,6 +106,38 @@ Android:
         key: jiaolian-android-formal-build
         wait: false
       stages:
+        - name: 隔离测试和准备 APK（不读取发布密钥）
+          type: cnb:apply
+          options:
+            event: api_trigger_prepare_release_chain
+            sync: true
+            continueOnBuildError: false
+          exports:
+            sn: JL_CHAIN_PREPARE_SN
+        - name: 隔离签名，只返回 APK 哈希
+          type: cnb:apply
+          options:
+            event: api_trigger_release_sign_dual
+            sync: true
+            continueOnBuildError: false
+          exports:
+            lastJobExports.JL_SIGNED_SHA256: JL_SIGNED_SHA256
+        - name: 隔离发布，CNB 附件回下载验证后更新入口
+          type: cnb:apply
+          options:
+            event: api_trigger_release_publish
+            sync: true
+            continueOnBuildError: false
+  api_trigger_release_169:
+    - name: 负责人指定提交发布 1.0.39 (169)
+      lock:
+        key: jiaolian-android-formal-build
+        wait: false
+      docker:
+        build: .cnb/publish.Dockerfile
+      stages:
+        - name: 核对负责人、版本和指定提交
+          script: python3 .cnb/dual-release.py --authorize-169
         - name: 隔离测试和准备 APK（不读取发布密钥）
           type: cnb:apply
           options:

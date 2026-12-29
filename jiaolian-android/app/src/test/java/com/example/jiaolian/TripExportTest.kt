@@ -175,8 +175,10 @@ class TripExportTest {
     @Test fun exportsKnownJinhuaVendingPlaceCodeSeparatelyFromLocation() {
         assertEquals("8CFCA0271249888",TripExport.recordPlace("李渔路八一南街口/路北","自动售货机",true,"413106115838"))
         assertEquals("8CFCA0271249888",TripExport.recordPlace("李渔路八一南街口/路北","自动售货机",true,"0000413106115838"))
-        assertEquals("",TripExport.recordPlace("工商银行/八一北街","自动售货机",true,"413106117686"))
+        assertEquals("",TripExport.recordPlace("市工商银行/八一北街","自动售货机",true,"413106117686"))
         assertEquals("李渔路八一南街口,路北",TripExport.recordRemark("李渔路八一南街口/路北","",true))
+        assertEquals("",TripExport.recordPlace("市工商银行/回溪街","自动售货机",true,"413106115718"))
+        assertEquals("市工商银行,回溪街",TripExport.recordRemark("市工商银行/回溪街","",true))
     }
 
     @Test fun exportsStationSuffixAsRemark() {

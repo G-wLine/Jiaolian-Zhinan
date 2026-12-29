@@ -22,9 +22,24 @@ class TripPlaceChoicesTest {
         assertEquals(system,TripExport.siteSystem("3380",2,true,"消费",system,"自动售货机"))
         assertEquals("金华BRT",TripExport.siteSystem("3380",2,true,"乘车","","BRT"))
         assertTrue(system in TripExport.siteOptions("3380"))
-        assertFalse("市政府" in TripPlaceChoices.dictionary("3380","金华BRT"))
+        assertTrue("市政府" in TripPlaceChoices.dictionary("3380","金华BRT"))
         assertTrue(TripPlaceChoices.dictionary("3380",system).isEmpty())
         assertTrue(TripPlaceChoices.dictionary("9999","自定义系统").isEmpty())
+    }
+
+    @Test fun observedNamesUseCanonicalSystemWithoutMixingVariants() {
+        val jinhua=TripPlaceChoices.dictionary("3380","金华BRT")
+        assertTrue("后山村" in jinhua)
+        assertEquals(jinhua.distinct(),jinhua)
+        assertFalse("后山村" in TripPlaceChoices.observed("3380","金华行互联网流动商业街"))
+        assertFalse("后山村" in TripPlaceChoices.observed("2900","金华BRT"))
+        val shanghai=TripPlaceChoices.dictionary("2900","上海公交")
+        assertTrue(shanghai.containsAll(ShanghaiBusTerminals.lines()))
+        assertTrue(shanghai.containsAll(TripPlaceChoices.observed("2900","31010001")))
+        assertFalse("嘉定客运中心" in shanghai)
+        assertTrue("嘉定客运中心" in TripPlaceChoices.dictionary("2900","上海公交站"))
+        assertEquals(TripPlaceChoices.observed("9001","澳門巴士"),TripPlaceChoices.observed("9001","澳门巴士"))
+        assertTrue("1A路線" in TripPlaceChoices.dictionary("9001","澳門巴士"))
     }
 
     @Test fun remembersManualValuesEvenWithoutDictionaryAndDeletesOnlyHistory() {

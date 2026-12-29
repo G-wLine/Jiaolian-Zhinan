@@ -126,6 +126,7 @@ internal object TripFarePrefill {
     fun suggest(city:String,issuerCity:String,system:String,place:String,current:String,amount:String,
                 cardNumber:String="",baseFare:String="",tripStamp:String="",approvalEvidence:Boolean=false):Result {
         val name=system.trim()
+        if(name==TripExport.JINHUA_VENDING_SYSTEM)return Result("基准价")
         val selected=TripExport.fareForSystem(name,current,approvalEvidence)
         if(selected!=current)return Result(selected)
         val scoped=TripExportForeignUsage.suggest(city,issuerCity,name,place,current,amount,cardNumber)

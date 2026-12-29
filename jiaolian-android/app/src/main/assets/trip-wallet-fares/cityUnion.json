@@ -1,0 +1,41 @@
+{
+  "cities": {
+    "2900": {
+      "local": [
+        [
+          "公交／轨道换乘",
+          "同一上海交通卡或指定乘车码，符合条件时120分钟内减1元；不是异地交联卡通用换乘规则",
+          "优惠来源 · 已核资料",
+          "https://english.shanghai.gov.cn/en-Individuals-Transportation-PublicTransport/20260813/f257d5c373db4da3a8bde717b9f46b27.html"
+        ]
+      ]
+    }
+  },
+  "cardTypes": {
+    "01": {
+      "4520": {
+        "local": [
+          [
+            "公交",
+            "琴岛通8折；仅官方附件对应线路，不外推郊区、县",
+            "优惠来源 · 已核资料",
+            "https://www.qingdao.gov.cn/zwgk/xxgk/fgw/ywfl/wjgl/202505/t20250512_9467798.shtml"
+          ]
+        ]
+      }
+    },
+    "0001": {
+      "4520": {
+        "local": [
+          [
+            "公交",
+            "琴岛通8折；仅官方附件对应线路，不外推郊区、县",
+            "优惠来源 · 已核资料",
+            "https://www.qingdao.gov.cn/zwgk/xxgk/fgw/ywfl/wjgl/202505/t20250512_9467798.shtml"
+          ]
+        ]
+      }
+    }
+  },
+  "sharedBase": true
+}

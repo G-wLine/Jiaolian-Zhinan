@@ -56,37 +56,45 @@ internal object TripExportDialog {
     private fun prefs(ctx:Context)=ctx.getSharedPreferences("trip_export_local_v1",Context.MODE_PRIVATE)
     private fun toast(ctx:Context,text:String)=Toast.makeText(ctx,text,Toast.LENGTH_SHORT).show()
 
-    private const val UNVERIFIED="（待核实）"
-    private fun pendingFare(value:String)=value.endsWith(UNVERIFIED) || " 或 " in value
+    private fun pendingFare(value:String)=TripExportReview.pending(3,value)
     private fun fareDefault(city:String,issuerCity:String,system:String,place:String,fare:String,
                             approvalEvidence:Boolean,amount:String,cardNumber:String,stamp:String):String {
         val match=TripFarePrefill.suggest(city,issuerCity,system,place,fare,amount,cardNumber,
             tripStamp=stamp,approvalEvidence=approvalEvidence)
-        return if(match.ambiguous && " 或 " !in match.value) match.value+UNVERIFIED else match.value
+        return if(match.ambiguous)TripExportReview.strip(match.value)+TripExportReview.SUFFIX else match.value
     }
     private fun shanghai(city:String,system:String)=
         ShanghaiBusTerminals.matches(city.ifBlank { "2900" },system)
-    private fun model(city:String,system:String,line:String)=
-        if(shanghai(city,system))ShanghaiBusTerminals.defaultModel(line) else ""
+    private fun model(city:String,system:String,line:String,date:String)=
+        TripTerminalDefaults.fieldDefault(TripExport.siteCityCode(city).orEmpty(),system,line,date)
 
     fun seed(ctx:Context,city:String,cardNumber:String,officialCardName:String,system:String,place:String,
              fare:String,note:String,cardMaker:String,chipMaker:String,prefs:SharedPreferences,
              approvalEvidence:Boolean=false,terminal:String="",transactionDate:String="",issuerCity:String="",
-             chargeAmount:String=""):List<String> {
+             chargeAmount:String="",manufacturersLocked:Boolean=false):List<String> {
+        TripSystemPickerHistory.remember(prefs,system)
         // Processing details and existing transaction notes already enter through note.
         // Field hints are not defaults: no synthetic plate prefix or error text.
-        return listOf(TripExport.card(officialCardName),system,place,
+        val exportCard=if(manufacturersLocked)TripVirtualWalletCards.seed(cardNumber,officialCardName)
+            else TripExport.card(officialCardName)
+        return listOf(exportCard,system,place,
             fareDefault(city,issuerCity,system,place,fare,approvalEvidence,chargeAmount,cardNumber,transactionDate),
-            userIds(prefs).firstOrNull().orEmpty(),note,model(city,system,place),
+            userIds(prefs).firstOrNull().orEmpty(),note,model(city,system,place,transactionDate),
             CardManufacturers.codeFromDisplay(cardMaker),CardManufacturers.codeFromDisplay(chipMaker),
             TripExport.terminalNumber(terminal),"",TripExport.testDate(transactionDate))
     }
 
     // Re-selecting a record must not overwrite fields already reviewed in the batch.
-    fun stage(ctx:Context,id:String,values:List<String>,anomaly:TripCardAnomaly?=null):Boolean {
+    fun stage(ctx:Context,id:String,values:List<String>,anomaly:TripCardAnomaly?=null,
+              manufacturersLocked:Boolean=false):Boolean {
         val storage=prefs(ctx)
-        return TripExportBatch.load(storage).any { it.id==id } || TripExportBatch.save(storage,id,
-            TripExportEdits.merge(values,activeEdits(ctx,storage,id)),anomaly=anomaly)
+        val prior=TripExportBatch.load(storage).firstOrNull { it.id==id }
+        if(prior!=null) {
+            return !manufacturersLocked || prior.manufacturersLocked ||
+                TripExportBatch.save(storage,id,prior.fields,prior.confirmed,prior.anomaly,manufacturersLocked=true)
+        }
+        return TripExportBatch.save(storage,id,TripExportEdits.merge(values,activeEdits(ctx,storage,id)),
+            anomaly=anomaly,manufacturersLocked=manufacturersLocked)
     }
 
     private fun activeEdits(ctx:Context,prefs:SharedPreferences,id:String)=
@@ -95,7 +103,8 @@ internal object TripExportDialog {
     fun show(ctx:Context,city:String,cardNumber:String,officialCardName:String,system:String,place:String,
              fare:String,note:String,cardMaker:String,chipMaker:String,prefs:SharedPreferences,
              approvalEvidence:Boolean=false,terminal:String="",transactionDate:String="",issuerCity:String="",chargeAmount:String="",
-             draftId:String="",editingDraft:TripExportBatch.Draft?=null,onBatchChanged:(()->Unit)?=null,anomaly:TripCardAnomaly?=null) {
+             draftId:String="",editingDraft:TripExportBatch.Draft?=null,onBatchChanged:(()->Unit)?=null,anomaly:TripCardAnomaly?=null,
+             manufacturersLocked:Boolean=false) {
         val key=editingDraft?.id ?: draftId.ifBlank { java.util.UUID.randomUUID().toString() }
         val dialog=Dialog(ctx)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -117,9 +126,12 @@ internal object TripExportDialog {
         val retainedDraft=editingDraft ?: TripExportBatch.load(prefs).firstOrNull { it.id==key }
         val retainedEdits=activeEdits(ctx,prefs,key)
         val evidence=anomaly ?: retainedDraft?.anomaly
-        val initial=TripExportEdits.merge(retainedDraft?.fields
+        val makerLocked=manufacturersLocked || retainedDraft?.manufacturersLocked==true
+        val initial=TripExport.exportMakerPolicy(TripExportEdits.merge(retainedDraft?.fields
             ?: seed(ctx,city,cardNumber,officialCardName,system,place,fare,note,cardMaker,chipMaker,prefs,
-                approvalEvidence,terminal,transactionDate,issuerCity,chargeAmount),retainedEdits)
+                approvalEvidence,terminal,transactionDate,issuerCity,chargeAmount,makerLocked),retainedEdits),makerLocked)
+            .mapIndexed(TripExportReview::display)
+        TripSystemPickerHistory.remember(prefs,initial[1])
         val hideDate=editingDraft==null && TripExport.isSameTestDate(initial[11])
         val rowHeight=if(landscape)34 else 32
         fun label(s:String,size:Int=13,color:Int=ink,bold:Boolean=false)=Ui.text(ctx,s,size*2f,color,bold)
@@ -204,21 +216,27 @@ internal object TripExportDialog {
                 addView(column,LinearLayout.LayoutParams(0,WRAP_CONTENT,1f).apply { if(idx==0)marginEnd=dp(8) })
             }
         },MATCH_PARENT,WRAP_CONTENT)
-        panel.addView(body,MATCH_PARENT,WRAP_CONTENT)
+        val formScroll=ScrollView(ctx).apply {
+            addView(body,MATCH_PARENT,WRAP_CONTENT)
+        }
+        panel.addView(formScroll,LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT,1f))
         val manufacturerNames by lazy {
             runCatching { ctx.assets.open("card-manufacturers.tsv").bufferedReader(Charsets.UTF_8).use {
                 CardManufacturers.table(it.lineSequence())
             } }.getOrDefault(emptyMap())
         }
-        val dropdowns=mapOf(0 to TripExport.cardOptions(cardNumber),1 to TripExport.siteOptions(city))
+        val walletChoices=if(makerLocked)TripVirtualWalletCards.options(cardNumber,officialCardName) else emptyList()
+        val cardOptions=TripExport.cardOptions(cardNumber)
+        val siteSystems=TripExport.siteOptions(city)
         var selectedSystem=initial[1]
         val places=mutableMapOf<String,List<String>>()
-        val sortedShanghai by lazy { TripExportPicker.ordered(emptyList(),ShanghaiBusTerminals.lines()) }
         val sortedManufacturers by lazy {
             TripExportPicker.ordered(emptyList(),manufacturerNames.map { (code,name)->code.lowercase()+" "+name })
         }
-        fun builtInPlaces(active:String)=if(shanghai(city,active))sortedShanghai else
-            places.getOrPut(active.trim()) { TripPlaceChoices.dictionary(city,active) }
+        val sortedChips by lazy { CardManufacturers.chipCandidates(sortedManufacturers) }
+        fun builtInPlaces(active:String)=places.getOrPut(active.trim()) {
+            TripExportPicker.ordered(emptyList(),TripPlaceChoices.dictionary(city,active))
+        }
         val deletedIds=mutableSetOf<String>()
         val deletedPlaces=mutableSetOf<Pair<String,String>>()
         fun historyFor(i:Int,active:String)=when(i) {
@@ -250,7 +268,8 @@ internal object TripExportDialog {
         val rows=mutableListOf<View>()
         val remarkExtraRows=mutableListOf<View>()
         val remarkExtraFields=mutableListOf<EditText>()
-        val originalRemark=TripRemarkParts.decode(initial[5],initial[3])
+        val originalRemark=TripRemarkParts.decode(initial[5],initial[3],initial[1])
+        val plateEditor=TripPlateEditor(ctx,ink,gray,rowHeight-4)
         val fields=TripExport.fields.mapIndexed { i,name ->
             val line=row().apply {
                 minimumHeight=dp(rowHeight)
@@ -280,11 +299,21 @@ internal object TripExportDialog {
                     gravity=Gravity.CENTER
                     pad(5,2)
                     filters=arrayOf(InputFilter.LengthFilter(60))
+                    if(makerLocked) {
+                        isEnabled=false
+                        isFocusable=false
+                        hint="不填"
+                    }
                 }
                 contentDescription=name+(if(i<5)"，必填" else "")
                 setText(if(i==5)originalRemark.first else initial[i])
             }
-            if(!makerField) line.addView(field,LinearLayout.LayoutParams(0,WRAP_CONTENT,1f))
+            if(i==5) {
+                line.addView(android.widget.FrameLayout(ctx).apply {
+                    addView(field,android.widget.FrameLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT))
+                    addView(plateEditor,android.widget.FrameLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT))
+                },LinearLayout.LayoutParams(0,WRAP_CONTENT,1f))
+            } else if(!makerField) line.addView(field,LinearLayout.LayoutParams(0,WRAP_CONTENT,1f))
             else {
                 line.addView(field,LinearLayout.LayoutParams(WRAP_CONTENT,WRAP_CONTENT))
                 val translation=label("",12,gray).apply {
@@ -296,7 +325,7 @@ internal object TripExportDialog {
                 }
                 line.addView(translation,LinearLayout.LayoutParams(0,WRAP_CONTENT,1f))
                 fun mirror(value:String) {
-                    translation.text=when(value.length) {
+                    translation.text=if(makerLocked)"已识别为虚拟卡，不填写" else when(value.length) {
                         0->""
                         4->CardManufacturers.nameForCode(value,manufacturerNames).ifBlank { "未收录" }
                         else->""
@@ -342,38 +371,118 @@ internal object TripExportDialog {
         val allFields=fields+remarkExtraFields
         val allRows=rows+remarkExtraRows
         val remarkIndices=listOf(5,12,13)
-        fun fieldTitle(index:Int)=when(index) { 5 -> "备注 1";12 -> "备注 2";13 -> "备注 3";else -> TripExport.fields[index] }
-        fun remarkInputs()=TripRemarkParts.Parts(fields[5].text.toString(),allFields[12].text.toString(),allFields[13].text.toString())
+        fun fieldTitle(index:Int)=if(index in remarkIndices)
+            ((allRows[index] as LinearLayout).getChildAt(0) as TextView).text.toString().removeSuffix(" *")
+            else TripExport.fields[index]
+        val changed=mutableSetOf<Int>()
+        var plateMode=false
+        var canSeedPlate=retainedDraft==null && 5 !in retainedEdits && originalRemark.first.isBlank()
+        var seededPlateSystem:String?=null
+        var originalPlate:TripPlateFields.Plate?=null
+        var originalPlateText=""
+        fun firstRemark():String {
+            val plate=plateEditor.value()
+            return if(!plateMode)fields[5].text.toString()
+            else if(plate==originalPlate)originalPlateText
+            else plate.joined()
+        }
+        fun refreshPlateMode() {
+            val old=firstRemark()
+            val wantsPlate=TripRemarkParts.needsPlate(selectedSystem)
+            if(!wantsPlate && plateMode) {
+                plateMode=false
+                fields[5].setText(old)
+            } else if(wantsPlate && !plateMode) {
+                TripPlateFields.split(old)?.let {
+                    plateMode=true
+                    originalPlate=it
+                    originalPlateText=old
+                    plateEditor.render(it)
+                }
+            }
+            if(plateMode && canSeedPlate && seededPlateSystem!=selectedSystem) {
+                seededPlateSystem=selectedSystem
+                originalPlate=TripPlateFields.defaultPrefix(TripExport.prefix(city,selectedSystem))
+                originalPlateText=""
+                plateEditor.render(checkNotNull(originalPlate))
+            }
+            if(!wantsPlate && canSeedPlate)seededPlateSystem=null
+            fields[5].visibility=if(plateMode)View.GONE else View.VISIBLE
+            plateEditor.visibility=if(plateMode)View.VISIBLE else View.GONE
+        }
+        fun remarkInputs()=TripRemarkParts.Parts(firstRemark(),allFields[12].text.toString(),allFields[13].text.toString())
+        fun platedBody()=if(plateMode)plateEditor.value().body.isNotBlank() else null
         fun refreshRemarks() {
             val fare=fields[3].text.toString()
-            val required=TripRemarkParts.required(selectedSystem,fare,remarkInputs())
+            val parts=remarkInputs()
+            val visible=TripRemarkParts.visibleRows(selectedSystem,fare,parts)
+            val kind=TripRemarkParts.kind(selectedSystem)
             TripRemarkParts.hints(selectedSystem,fare).forEachIndexed { i,hint->
                 val index=remarkIndices[i]
+                val position=visible.indexOf(i)
+                allRows[index].visibility=if(position>=0)View.VISIBLE else View.GONE
+                val title=if(visible.size==1 || position<0)"备注" else "备注 "+(position+1)
                 allFields[index].hint=hint
-                allFields[index].contentDescription=fieldTitle(index)+hint.takeIf(String::isNotBlank)?.let { "，"+it }.orEmpty()
+                allFields[index].contentDescription=title+hint.takeIf(String::isNotBlank)?.let { "，"+it }.orEmpty()
                 val mandatory=TripRemarkParts.needsPlate(selectedSystem) && i==0 ||
-                    required?.row==2 && i==2
-                ((allRows[index] as LinearLayout).getChildAt(0) as TextView).text=fieldTitle(index)+if(mandatory)" *" else ""
+                    kind==TripRemarkParts.Kind.JINHUA_VENDING && i<2 || i==2
+                ((allRows[index] as LinearLayout).getChildAt(0) as TextView).text=title+if(mandatory)" *" else ""
             }
-            allRows[13].visibility=if(TripRemarkParts.unavailable(fare)) View.VISIBLE else View.GONE
-            val order=fields.take(6)+listOf(allFields[12])+listOfNotNull(allFields[13].takeIf {
-                allRows[13].visibility==View.VISIBLE
-            })+fields.subList(6,visibleCount)
-            order.forEachIndexed { i,field ->
-                field.nextFocusForwardId=order.getOrNull(i+1)?.id ?: View.NO_ID
-                field.imeOptions=if(i+1<order.size)android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
-                    else android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            val order=fields.take(5)+visible.flatMap { i->
+                if(i==0 && plateMode)plateEditor.inputs else listOf(allFields[remarkIndices[i]])
+            }+fields.subList(6,visibleCount)
+            val editableOrder=order.filter { it.isEnabled }
+            editableOrder.forEachIndexed { i,field ->
+                field.nextFocusForwardId=editableOrder.getOrNull(i+1)?.id ?: View.NO_ID
+                field.imeOptions=(if(i+1<editableOrder.size)android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
+                    else android.view.inputmethod.EditorInfo.IME_ACTION_DONE) or
+                    android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
             }
         }
-        val changed=mutableSetOf<Int>()
         var seeding=false
         var selecting=false
-        var activePopup:android.widget.PopupWindow?=null
-        var popupIndex=-1
+        var candidatePanel:View?=null
+        var candidateIndex=-1
         fun dismissOptions() {
-            activePopup?.dismiss()
-            activePopup=null
-            popupIndex=-1
+            candidatePanel?.let { (it.parent as? LinearLayout)?.removeView(it) }
+            candidatePanel=null
+            candidateIndex=-1
+        }
+        // Keep validation in the same window as its editor, without a native error popup.
+        val validationLabel=label("",11,Color.parseColor("#B42318")).apply {
+            accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+            setPadding(dp(76),0,0,dp(3))
+        }
+        var validationTarget:EditText?=null
+        fun clearValidation(target:EditText?=null) {
+            if(target!=null && target!==validationTarget)return
+            validationTarget=null
+            (validationLabel.parent as? LinearLayout)?.removeView(validationLabel)
+        }
+        fun openEditorKeyboard(target:EditText) {
+            target.post {
+                if(!dialog.isShowing || !target.isShown || !target.hasFocus() || !target.hasWindowFocus())return@post
+                val controller=if(android.os.Build.VERSION.SDK_INT>=30)
+                    dialog.window?.insetsController else null
+                if(android.os.Build.VERSION.SDK_INT>=30 && controller!=null) {
+                    controller.show(android.view.WindowInsets.Type.ime())
+                } else {
+                    (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                        ?.showSoftInput(target,InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        }
+        fun showValidation(target:EditText,message:String) {
+            clearValidation()
+            dismissOptions()
+            validationTarget=target
+            val index=allFields.indexOf(target).takeIf { it>=0 } ?: 5
+            val anchor=allRows[index]
+            (anchor.parent as? LinearLayout)?.let { parent->
+                validationLabel.text=message
+                parent.addView(validationLabel,parent.indexOfChild(anchor)+1,LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT))
+            }
+            if(target.requestFocus())openEditorKeyboard(target)
         }
         fun setDefault(index:Int,value:String) {
             if(fields[index].text.toString()==value)return
@@ -385,20 +494,30 @@ internal object TripExportDialog {
             if(!ownValue(3))setDefault(3,suggestedFare(selectedSystem,fields[2].text.toString()))
         }
         fun refreshDefaultModel() {
-            if(!ownValue(6))setDefault(6,model(city,selectedSystem,fields[2].text.toString()))
+            if(!ownValue(6))setDefault(6,model(city,selectedSystem,fields[2].text.toString(),fields[11].text.toString()))
         }
         val reviewColor=Color.parseColor("#B3261E")
         fun paintFare()=fields[3].setTextColor(if(pendingFare(fields[3].text.toString()))reviewColor else ink)
+        fun paintTerminal() {
+            val value=fields[6].text.toString()
+            val pending=TripTerminalDefaults.pendingModel(value)
+            fields[6].setTextColor(if(pending)reviewColor else ink)
+            if(!pending)fields[6].error=null
+        }
         fun entriesFor(index:Int,query:String):List<TripExportPicker.Entry> {
             val history=historyFor(index,selectedSystem)
             val sample=initial.getOrNull(index).orEmpty()
+            if(index==0 && walletChoices.isNotEmpty())return walletChoices.filter {
+                TripVirtualWalletCards.matches(it,query)
+            }.map { TripExportPicker.Entry(it.brand) }
             val choices=when(index) {
                 5,12,13 -> TripRemarkParts.candidates(selectedSystem,fields[3].text.toString(),remarkIndices.indexOf(index))
-                2 -> if(shanghai(city,selectedSystem))sortedShanghai else TripExportPicker.ordered(history,builtInPlaces(selectedSystem))
+                1 -> TripExportPicker.systemsInSiteOrder(siteSystems,TripSystemPickerHistory.sawVending(prefs))
+                2 -> TripPlaceChoices.merge(history,builtInPlaces(selectedSystem))
                 3 -> {
                     val suggestion=suggestedFare(selectedSystem,fields[2].text.toString())
                     val preferred=if(pendingFare(suggestion))"" else suggestion
-                    val alternatives=suggestion.removeSuffix(UNVERIFIED).split(" 或 ").filter(String::isNotBlank)
+                    val alternatives=TripExportReview.strip(suggestion).split(" 或 ").filter(String::isNotBlank)
                     val quick=alternatives.takeIf { pendingFare(suggestion) }.orEmpty()
                     val groups=TripExport.fareGroups(preferred,selectedSystem,city)
                     val entries=groups.flatMap { group->
@@ -414,119 +533,224 @@ internal object TripExportDialog {
                     return TripExportPicker.search(review+entries,if(pendingFare(query))"" else query)
                 }
                 4 -> history
-                6 -> if(shanghai(city,selectedSystem))return ShanghaiBusTerminals
-                    .suggestions(fields[2].text.toString(),query).map { TripExportPicker.Entry(it) }
-                    else listOf(sample)
-                7,8 -> sortedManufacturers
-                else -> dropdowns[index].orEmpty().ifEmpty { listOf(sample) }
+                6 -> {
+                    val observed=TripTerminalDefaults.ranked(TripExport.siteCityCode(city).orEmpty(),selectedSystem,
+                        fields[2].text.toString(),query,fields[11].text.toString(),fields[6].text.toString())
+                    val existing=observed.map { it.model }.toSet()
+                    val handwritten=history.filter { it !in existing && it.contains(query,ignoreCase=true) }
+                    return observed.flatMap { model->
+                        val hint=model.evidence()
+                        if(hint.isEmpty())listOf(TripExportPicker.Entry(model.model))
+                        else listOf(TripExportPicker.Entry(hint,true),TripExportPicker.Entry(model.model))
+                    }+handwritten.map { TripExportPicker.Entry(it) }
+                }
+                7 -> sortedManufacturers
+                8 -> sortedChips
+                0 -> cardOptions.ifEmpty { listOf(sample) }
+                else -> listOf(sample)
             }
             return TripExportPicker.search(choices.filter(String::isNotBlank)
                 .map { TripExportPicker.Entry(it) },query)
         }
         var adapter:android.widget.BaseAdapter?=null
-        var candidateList:android.widget.ListView?=null
-        fun pickerHeight(count:Int)=dp(minOf(7,count.coerceAtLeast(3))*29)
-        var visibleEntries=emptyList<TripExportPicker.Entry>()
+        var candidateList:android.widget.AbsListView?=null
+        var visibleRows=emptyList<List<TripExportPicker.Entry>>()
+        fun pickerHeight()=dp(minOf(if(landscape)3 else 4,visibleRows.size.coerceAtLeast(1))*35)
         fun showOptions(index:Int,query:String) {
-            if(!allFields[index].hasFocus() || !allRows[index].isAttachedToWindow || allRows[index].width<=0)return
-            visibleEntries=entriesFor(index,query)
-            if(visibleEntries.isEmpty()) { dismissOptions();return }
-            if(popupIndex==index && activePopup?.isShowing==true) {
+            if(!allFields[index].isEnabled || !allFields[index].hasFocus() || !allRows[index].isAttachedToWindow || allRows[index].width<=0)return
+            val entries=entriesFor(index,query)
+            if(entries.isEmpty()) { dismissOptions();return }
+            val popupWidth=allRows[index].width
+            val width=(popupWidth-Ui.rpx(48)).coerceAtLeast(1)
+            val gap=dp(4)
+            val fixed=TripExportPicker.columns(index,index==12 &&
+                TripRemarkParts.kind(selectedSystem) in setOf(TripRemarkParts.Kind.BUS_PLATE,TripRemarkParts.Kind.TRAM))
+                .takeIf { it>1 } ?: 0
+            val base=label("",13).paint
+            fun chipWidth(entry:TripExportPicker.Entry)=kotlin.math.ceil(base.measureText(entry.text)).toInt()+dp(12)
+            visibleRows=TripExportPicker.pack(entries,width,gap,fixed,::chipWidth)
+            if(candidateIndex==index && candidatePanel?.parent!=null) {
                 candidateList?.apply {
-                    layoutParams=layoutParams.apply { height=pickerHeight(visibleEntries.size) }
+                    layoutParams=layoutParams.apply { height=pickerHeight() }
                     setSelection(0)
                 }
                 adapter?.notifyDataSetChanged()
-                activePopup?.update(-1,-2)
                 return
             }
             dismissOptions()
-            val surface=SearchHistoryStyle.panel(ctx)
-            val popup=SearchHistoryStyle.popup(surface,false)
-            val history=historyFor(index,selectedSystem)
-            val action=if(history.isEmpty())null else "管理历史"
-            surface.addView(SearchHistoryStyle.header(ctx,fieldTitle(index),action,
-                if(action==null)null else { { dismissOptions();manageHistory(index,fieldTitle(index),selectedSystem) } }))
-            val list=android.widget.ListView(ctx).apply {
-                divider=null
+            val anchor=allRows[index]
+            val parent=anchor.parent as? LinearLayout ?: return
+            // An inline panel stays in the dialog's resized viewport and never opens a second window over the IME.
+            val surface=SearchHistoryStyle.panel(ctx).apply {
                 isFocusable=false
                 isFocusableInTouchMode=false
-                overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS
-                setOnItemClickListener { _,_,position,_->
-                    val item=visibleEntries.getOrNull(position)?.takeUnless { it.heading } ?: return@setOnItemClickListener
-                    val field=allFields[index]
-                    val value=if(index in 7..8)CardManufacturers.codeFromDisplay(item.text) else item.text
+            }
+            val history=historyFor(index,selectedSystem)
+            val action=if(history.isEmpty())null else "管理历史"
+            val pickerTitle=if(index==0 && walletChoices.isNotEmpty())"选择钱包品牌" else fieldTitle(index)
+            surface.addView(SearchHistoryStyle.header(ctx,pickerTitle,action,
+                if(action==null)null else { { dismissOptions();manageHistory(index,fieldTitle(index),selectedSystem) } }))
+            fun choose(item:TripExportPicker.Entry) {
+                val field=allFields[index]
+                fun applyChoice(value:String) {
                     selecting=true
                     try { field.setText(value);field.setSelection(field.length()) } finally { selecting=false }
                     dismissOptions()
                 }
+                val wallet=if(index==0)walletChoices.firstOrNull { it.brand==item.text } else null
+                if(wallet!=null && wallet.names.size>1) {
+                    dismissOptions()
+                    AlertDialog.Builder(ctx).setTitle(wallet.brand+" · 选择面条站完整卡名")
+                        .setItems(wallet.names.toTypedArray()) { _,choice->applyChoice(wallet.names[choice]) }
+                        .setNegativeButton("取消",null).show()
+                } else applyChoice(wallet?.names?.singleOrNull() ?:
+                    if(index in 7..8)CardManufacturers.codeFromDisplay(item.text) else item.text)
+            }
+            val list=android.widget.ListView(ctx).apply {
+                divider=null
+                isFocusable=false
+                isFocusableInTouchMode=false
+                setItemsCanFocus(true)
+                setOnTouchListener { view,event ->
+                    if(event.actionMasked==android.view.MotionEvent.ACTION_DOWN)
+                        view.parent.requestDisallowInterceptTouchEvent(true)
+                    false
+                }
+                overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS
             }
             val binding=object:android.widget.BaseAdapter() {
-                override fun getCount()=visibleEntries.size
-                override fun getItem(position:Int)=visibleEntries[position]
+                override fun getCount()=visibleRows.size
+                override fun getItem(position:Int)=visibleRows[position]
                 override fun getItemId(position:Int)=position.toLong()
                 override fun areAllItemsEnabled()=false
-                override fun isEnabled(position:Int)=!getItem(position).heading
+                override fun isEnabled(position:Int)=!getItem(position).first().heading
                 override fun getView(position:Int,reusable:View?,parent:android.view.ViewGroup):View {
-                    val item=getItem(position)
-                    val view=(reusable as? TextView) ?: label("",13).apply {
-                        pad(10,4)
-                        minHeight=dp(28)
-                        gravity=Gravity.CENTER_VERTICAL
-                        maxLines=2
+                    val line=(reusable as? LinearLayout) ?: row()
+                    line.removeAllViews()
+                    line.minimumHeight=dp(35)
+                    getItem(position).forEachIndexed { i,item ->
+                        val size=when {
+                            item.heading -> width
+                            fixed>0 -> ((width-gap*(fixed-1))/fixed).coerceAtLeast(1)
+                            else -> chipWidth(item).coerceAtMost(width)
+                        }
+                        val chip=label(item.text,13).apply {
+                            pad(6,3)
+                            setSingleLine(true)
+                            ellipsize=android.text.TextUtils.TruncateAt.END
+                            minHeight=dp(30)
+                            gravity=if(item.heading)Gravity.CENTER_VERTICAL else Gravity.CENTER
+                            val available=(size-paddingLeft-paddingRight).coerceAtLeast(1)
+                            val textWidth=paint.measureText(item.text)
+                            if(textWidth>available)setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                                textSize*(available/textWidth).coerceAtLeast(0.72f))
+                            setTextColor(when {
+                                item.heading -> gray
+                                index==3 && item.text in suggestedFare(selectedSystem,fields[2].text.toString())
+                                    .takeIf(::pendingFare).orEmpty().let(TripExportReview::strip).split(" 或 ") -> reviewColor
+                                else -> ink
+                            })
+                            if(!item.heading) {
+                                background=Ui.rounded(Color.parseColor("#f1f3f5"),12f)
+                                setOnClickListener { choose(item) }
+                                if(android.os.Build.VERSION.SDK_INT>=26 && textWidth>available)tooltipText=item.text
+                            }
+                        }
+                        line.addView(chip,LinearLayout.LayoutParams(size,WRAP_CONTENT).apply {
+                            if(i>0)marginStart=gap
+                        })
                     }
-                    view.text=item.text
-                    view.setTextColor(when {
-                        item.heading -> gray
-                        index==3 && item.text in suggestedFare(selectedSystem,fields[2].text.toString())
-                            .takeIf(::pendingFare).orEmpty().removeSuffix(UNVERIFIED).split(" 或 ") -> reviewColor
-                        else -> ink
-                    })
-                    view.background=if(item.heading)null else Ui.rounded(Color.parseColor("#f1f3f5"),12f)
-                    return view
+                    return line
                 }
             }
             list.adapter=binding
             adapter=binding
             candidateList=list
-            surface.addView(list,MATCH_PARENT,pickerHeight(visibleEntries.size))
-            popup.width=allRows[index].width
-            activePopup=popup
-            popupIndex=index
-            popup.showAsDropDown(allRows[index],0,Ui.rpx(4))
+            surface.addView(list,MATCH_PARENT,pickerHeight())
+            candidatePanel=surface
+            candidateIndex=index
+            val insertAt=parent.indexOfChild(anchor)+1+
+                if(validationTarget===allFields[index] && validationLabel.parent===parent)1 else 0
+            parent.addView(surface,insertAt,LinearLayout.LayoutParams(MATCH_PARENT,WRAP_CONTENT).apply {
+                topMargin=Ui.rpx(4)
+            })
         }
         allFields.forEachIndexed { index,field ->
             field.setOnFocusChangeListener { _,focused->
                 if(focused)field.post { if(field.hasFocus())showOptions(index,"") }
-                else if(popupIndex==index)dismissOptions()
+                else if(candidateIndex==index)dismissOptions()
             }
-            field.setOnClickListener { if(popupIndex!=index)showOptions(index,field.text.toString()) }
+            field.setOnClickListener {
+                if(candidateIndex!=index)showOptions(index,field.text.toString())
+                openEditorKeyboard(field)
+            }
             field.addTextChangedListener(object:TextWatcher {
-                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+                private var clearReviewValue=false
+                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {
+                    clearReviewValue=!seeding && !selecting &&
+                        TripExportReview.clearOnSingleDeletion(index,s?.toString().orEmpty(),count,after)
+                }
                 override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) {
+                    if(clearReviewValue)return
                     if(!seeding) {
                         changed.add(if(index in remarkIndices)5 else index)
-                        if(index==1)selectedSystem=s?.toString().orEmpty()
-                        if(index==1 || index==2) { refreshDefaultFare();refreshDefaultModel() }
+                        if(index==1) {
+                            selectedSystem=s?.toString().orEmpty()
+                            seeding=true
+                            try { refreshPlateMode() } finally { seeding=false }
+                        }
+                        if(index==5 && !plateMode) {
+                            canSeedPlate=false
+                            if(s.isNullOrBlank() && TripRemarkParts.needsPlate(selectedSystem)) field.post {
+                                if(field.text.isBlank() && !plateMode) { refreshPlateMode(); refreshRemarks() }
+                            }
+                        }
+                        if(index==1 || index==2)refreshDefaultFare()
+                        if(index==1 || index==2 || index==11)refreshDefaultModel()
                         if(!selecting && field.hasFocus())showOptions(index,s?.toString().orEmpty())
                     }
                     if(index==3)paintFare()
+                    if(index==6 || index==1)paintTerminal()
                     if(index in remarkIndices || index==1 || index==3)refreshRemarks()
                 }
-                override fun afterTextChanged(s:Editable?) {}
+                override fun afterTextChanged(s:Editable?) {
+                    if(!seeding)clearValidation(field)
+                    if(!clearReviewValue)return
+                    clearReviewValue=false
+                    changed.add(index)
+                    s?.clear()
+                    field.error=null
+                }
             })
         }
+        plateEditor.inputs.forEach { input->
+            input.setOnClickListener { if(validationTarget===input)openEditorKeyboard(input) }
+        }
+        plateEditor.onEdit={
+            if(plateEditor.inputs.any { it===validationTarget })clearValidation()
+            canSeedPlate=false
+            changed.add(5)
+            refreshRemarks()
+        }
+        seeding=true
+        try { refreshPlateMode() } finally { seeding=false }
         paintFare()
+        paintTerminal()
         refreshRemarks()
-        fun readValues():MutableList<String> = fields.map { it.text.toString() }.toMutableList().apply {
+        fun readValues():MutableList<String> =
+            TripExport.exportMakerPolicy(fields.map { it.text.toString() },makerLocked).toMutableList().apply {
             val parts=remarkInputs()
             // Preserve old/manual values when no remark row was actually edited.
             this[5]=if(parts==originalRemark)initial[5] else TripRemarkParts.encode(parts)
         }
         dialog.setOnDismissListener { dismissOptions() }
         fun saveManual(values:List<String>)=runCatching {
-            TripManualBackupDb.save(ctx,prefs,key,values,TripExportEdits.manualChanges(initial,values,changed).filterNot { it.key==3 && pendingFare(it.value) },evidence)
-        }.isSuccess
+            TripManualBackupDb.save(ctx,prefs,key,values,TripExportEdits.manualChanges(initial,values,changed).filterNot {
+                TripExportReview.pending(it.key,it.value)
+            },evidence)
+        }.isSuccess.also { saved->
+            if(saved)TripSystemPickerHistory.remember(prefs,values[1])
+        }
         var pendingConfirmation:AlertDialog?=null
         fun confirmCopy(values:List<String>) {
             dismissOptions()
@@ -569,7 +793,7 @@ internal object TripExportDialog {
                     toast(ctx,"未能保存手动修改，请重试")
                     return@setOnClickListener
                 }
-                val copied=if(editingDraft!=null)TripExportBatch.save(prefs,key,values,confirmed=true) else runCatching {
+                val copied=if(editingDraft!=null)TripExportBatch.save(prefs,key,values,confirmed=true,manufacturersLocked=makerLocked) else runCatching {
                     val clipboard=checkNotNull(ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
                     clipboard.setPrimaryClip(ClipData.newPlainText("交联面条站记录",payload))
                 }.isSuccess
@@ -597,6 +821,7 @@ internal object TripExportDialog {
                 })
                 dialog.dismiss()
                 onBatchChanged?.invoke()
+                if(editingDraft==null)TripCopyQqGroup.openAfterCopy(ctx)
             }
         }
         val footer=row().apply { gravity=Gravity.END or Gravity.CENTER_VERTICAL; pad(0,4) }
@@ -609,7 +834,7 @@ internal object TripExportDialog {
             setOnClickListener {
                 val values=readValues()
                 if(!saveManual(values))toast(ctx,"未能保存手动修改，请重试")
-                else if(TripExportBatch.save(prefs,key,values,anomaly=evidence)) {
+                else if(TripExportBatch.save(prefs,key,values,anomaly=evidence,manufacturersLocked=makerLocked)) {
                     toast(ctx,"已暂存到面条站列表")
                     dialog.dismiss()
                     onBatchChanged?.invoke()
@@ -621,44 +846,40 @@ internal object TripExportDialog {
             background=Ui.rounded(blue,16f)
             setOnClickListener {
                 val values=readValues()
-                if(pendingFare(values[3])) {
-                    fields[3].requestFocus()
-                    fields[3].error="请核实使用情况并选定一项"
+                if(TripTerminalDefaults.pendingModel(values[6])) {
+                    showValidation(fields[6],"终端型号待核实，请手动选择或修改")
                     return@setOnClickListener
                 }
-                val issue=TripRemarkParts.required(values[1],values[3],remarkInputs())
+                if(pendingFare(values[3])) {
+                    showValidation(fields[3],"请核实使用情况并选定一项")
+                    return@setOnClickListener
+                }
+                val issue=TripRemarkParts.required(values[1],values[3],remarkInputs(),platedBody())
                 if(issue!=null) {
-                    val target=allFields[remarkIndices[issue.row]]
-                    target.requestFocus()
-                    target.error=issue.message
-                    (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
-                        .showSoftInput(target,InputMethodManager.SHOW_IMPLICIT)
+                    val target=if(plateMode && issue.row==0)plateEditor.inputs[2] else allFields[remarkIndices[issue.row]]
+                    showValidation(target,issue.message)
                     return@setOnClickListener
                 }
                 val invalid=TripExport.missing(values)
                 if(invalid!=null) {
-                    fields[invalid].requestFocus()
-                    fields[invalid].error="请填写"+TripExport.fields[invalid]
-                    (ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
-                        .showSoftInput(fields[invalid],InputMethodManager.SHOW_IMPLICIT)
+                    showValidation(fields[invalid],"请填写"+TripExport.fields[invalid])
                     return@setOnClickListener
                 }
                 val incomplete=(7..8).firstOrNull { values[it].isNotBlank() &&
                     CardManufacturers.normalizedCode(values[it]).isEmpty() }
                 if(incomplete!=null) {
-                    fields[incomplete].requestFocus()
-                    fields[incomplete].error="请输入4位十六进制代码"
+                    showValidation(fields[incomplete],"请输入4位十六进制代码")
                     return@setOnClickListener
                 }
                 if(values[11].isNotBlank()) {
                     val date=if(values[11].trim().length in setOf(8,10))TripExport.testDate(values[11]) else ""
                     if(date.isEmpty()) {
-                        fields[11].requestFocus()
-                        fields[11].error="请输入有效日期（YYYY-MM-DD）"
+                        showValidation(fields[11],"请输入有效日期（YYYY-MM-DD）")
                         return@setOnClickListener
                     }
                     values[11]=date
                 }
+                clearValidation()
                 confirmCopy(values)
             }
         },dp(78),dp(38))
@@ -669,8 +890,8 @@ internal object TripExportDialog {
         val metrics=ctx.resources.displayMetrics
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            // Keep the compact form stationary normally. Android pans to the focused field only while the keyboard is open.
-            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+            // Resize the scrollable form above the keyboard; opening candidates never changes input focus.
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
             setLayout(minOf(dp(if(landscape)680 else 520),(metrics.widthPixels*.92).toInt()),WRAP_CONTENT)
         }
     }
@@ -743,6 +964,7 @@ internal object TripExportDialog {
                         }
                         if(ok)refreshRows()
                         toast(ctx,message)
+                        if(ok)TripCopyQqGroup.openAfterCopy(ctx)
                     }
                 }.show()
         }
@@ -762,6 +984,39 @@ internal object TripExportDialog {
         }
         val copy=action("统一复制"){confirmBatch(false,refreshRows)}
         val csv=action("导出 CSV"){confirmBatch(true,refreshRows)}
+        footer.addView(action("批量管理"){
+            val snapshot=TripExportBatch.load(storage)
+            if(snapshot.isEmpty())toast(ctx,"暂无暂存记录") else {
+                val checks=BooleanArray(snapshot.size)
+                val titles=snapshot.map { d -> listOf(0,1,2,11).map { d.fields[it] }.filter(String::isNotBlank).joinToString(" · ") }.toTypedArray()
+                val picker=AlertDialog.Builder(ctx).setTitle("选择暂存记录")
+                    .setMultiChoiceItems(titles,checks) { _,i,on->checks[i]=on }
+                    .setNegativeButton("取消",null).setNeutralButton("全选",null)
+                    .setPositiveButton("删除所选",null).show()
+                val all=picker.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
+                all.text="全选 / 反选"
+                all.setOnClickListener {
+                    AlertDialog.Builder(ctx).setItems(arrayOf("全选","反选")) { _,choice->
+                        checks.indices.forEach { i->
+                            checks[i]=choice==0 || !checks[i]
+                            picker.listView.setItemChecked(i,checks[i])
+                        }
+                    }.show()
+                }
+                picker.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                    val picked=snapshot.filterIndexed { i,_->checks[i] }
+                    if(picked.isEmpty()) toast(ctx,"请先选择暂存记录") else
+                        AlertDialog.Builder(ctx).setTitle("确定删除选中的"+picked.size+"条暂存记录？")
+                            .setMessage("不会影响卡包、原始交易记录和已经保存的手动修改。")
+                            .setNegativeButton("取消",null).setPositiveButton("删除") { _,_->
+                                if(TripExportBatch.removeExported(storage,picked)){
+                                    picker.dismiss()
+                                    refreshRows()
+                                }else toast(ctx,"删除失败，请重试")
+                            }.show()
+                }
+            }
+        },dp(78),dp(44))
         footer.addView(copy,dp(90),dp(44));footer.addView(csv,dp(94),dp(44))
         layout.addView(footer,MATCH_PARENT,WRAP_CONTENT)
         fun render() {
@@ -786,6 +1041,8 @@ internal object TripExportDialog {
                     addView(label(f[0].ifBlank { "未填写卡名" },14f,ink,true))
                     addView(label(listOf(if(d.confirmed)"已确认" else "待确认",f[1],f[2],f[11])
                         .filter(String::isNotBlank).joinToString(" · "),12f,gray))
+                    if(TripTerminalDefaults.pendingModel(f[6]))
+                        addView(label(TripExportReview.display(6,f[6]),12f,Color.parseColor("#B3261E")))
                     contentDescription=(if(d.confirmed)"已确认" else "待确认")+"，点击查看或编辑"
                     setOnClickListener {
                         show(ctx,"","",f[0],f[1],f[2],f[3],f[5],f[7],f[8],storage,
